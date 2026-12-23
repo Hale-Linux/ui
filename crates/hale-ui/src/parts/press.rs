@@ -1,0 +1,222 @@
+use crate::{
+    env::Id,
+    lang::Words,
+    node::{Align, FILL, Kind, Node, column, row, space, stack},
+    parts::text,
+    raster::Icon,
+    text::Face,
+    tokens::{Ink, LINE_FOCUS, LINE_REST, RADIUS},
+};
+
+pub(crate) fn icon<M>(icon: Icon, size: f32, stroke: f32, ink: Ink) -> Node<M> {
+    Node::new(Kind::Icon { icon, size, stroke, ink })
+}
+
+impl<M> From<Icon> for Node<M> {
+    /// A sign in 24 with the desktop's 1.5 line.
+    fn from(i: Icon) -> Self {
+        icon(i, 24.0, 1.5, Ink::Text2)
+    }
+}
+
+/// Coloured text that can be clicked.
+pub struct Link<M> {
+    id: Id,
+    words: Words,
+    on: Option<M>,
+    size: f32,
+    icon: Option<Icon>,
+}
+
+/// Coloured text that does something. It never has a box around it.
+pub fn link<M>(words: impl Into<Words>, on: M) -> Link<M> {
+    let words = words.into();
+    Link { id: Id::new(&format!("link {}", words.tr)), words, on: Some(on), size: 16.0, icon: None }
+}
+
+impl<M> Link<M> {
+    /// Names it; needed when two links on a page read the same.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = id.into();
+        self
+    }
+
+    /// The size of the text.
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A sign in front of the text.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Switches it off when `false`; it stays readable but quiet.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        if !enabled {
+            self.on = None;
+        }
+        self
+    }
+}
+
+impl<M: 'static> From<Link<M>> for Node<M> {
+    fn from(l: Link<M>) -> Self {
+        let Link { id, words, on, size, icon: sign } = l;
+        let off = on.is_none();
+        crate::pressable(id, on, move |look| {
+            let ink = if off {
+                Ink::Text3
+            } else if look.hovered {
+                Ink::Text
+            } else {
+                Ink::AccentText
+            };
+            let mut parts = Vec::new();
+            if let Some(i) = sign {
+                parts.push(icon(i, size + 4.0, 1.5, ink));
+            }
+            parts.push(text(words).size(size).medium().ink(ink).into());
+            let line = if look.focused { Ink::Accent } else { Ink::Raw(crate::Color::CLEAR) };
+            stack([
+                row(parts).gap(8.0).pad_each(0.0, 4.0, 0.0, 6.0),
+                space().width(FILL).height(LINE_REST).back(line).at(Align::Start, Align::End),
+            ])
+        })
+    }
+}
+
+/// The one main action of a page.
+pub struct Action<M> {
+    id: Id,
+    words: Words,
+    on: Option<M>,
+    hold: f32,
+    icon: Option<Icon>,
+}
+
+/// The main action: a filled block that stands on the line. Enter presses it from anywhere on the page
+/// unless the focused component needs Enter itself.
+pub fn action<M>(words: impl Into<Words>, on: M) -> Action<M> {
+    Action { id: Id::new("action"), words: words.into(), on: Some(on), hold: 0.0, icon: None }
+}
+
+impl<M> Action<M> {
+    /// Names it. The name is also what [`Env::held`](crate::Env::held) asks for.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = id.into();
+        self
+    }
+
+    /// Switches it off when `false`.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        if !enabled {
+            self.on = None;
+        }
+        self
+    }
+
+    /// The key or button has to be held this many milliseconds.
+    pub fn hold(mut self, ms: f32) -> Self {
+        self.hold = ms;
+        self
+    }
+
+    /// A sign behind the words.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
+
+impl<M: 'static> From<Action<M>> for Node<M> {
+    fn from(a: Action<M>) -> Self {
+        let Action { id, words, on, hold, icon: sign } = a;
+        let off = on.is_none();
+        let body = move |look: &crate::Look<'_>| {
+            let palette = look.env.palette();
+            let (back, ink) = if off {
+                (Ink::Raised, Ink::Text3)
+            } else if look.pressed || look.hovered {
+                (Ink::Raw(palette.action.mix(palette.accent, if look.pressed { 0.35 } else { 0.16 })), Ink::OnAction)
+            } else {
+                (Ink::Action, Ink::OnAction)
+            };
+            let mut parts: Vec<Node<M>> = vec![text(words).size(18.0).strong().ink(ink).into()];
+            if let Some(i) = sign {
+                parts.push(icon(i, 22.0, 2.0, ink));
+            }
+            let block =
+                row(parts).gap(12.0).height(look.env.pick(48.0, 54.0)).pad_xy(28.0, 0.0).back(back).round_top(RADIUS);
+            let weight = if look.focused { LINE_FOCUS } else { 0.0 };
+            stack([block, space().width(FILL).height(weight).back(Ink::Accent).at(Align::Start, Align::End)])
+        };
+        Node::new(Kind::Press { on, main: true, hold, body: Box::new(body) }).id(id)
+    }
+}
+
+/// The picture of a key on the keyboard. It is never something to click.
+pub struct KeyCap {
+    words: Words,
+    size: u8,
+    icon: Option<Icon>,
+    ink: Ink,
+}
+
+/// A key: `key_cap("Esc")`.
+pub fn key_cap(words: impl Into<Words>) -> KeyCap {
+    KeyCap { words: words.into(), size: 0, icon: None, ink: Ink::Border }
+}
+
+impl KeyCap {
+    /// Larger, for a page that is about one or two keys.
+    pub fn medium(mut self) -> Self {
+        self.size = 1;
+        self
+    }
+
+    /// As large as it gets, for the one key that matters.
+    pub fn large(mut self) -> Self {
+        self.size = 2;
+        self
+    }
+
+    /// The sign printed on the key.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The colour of its edge.
+    pub fn ink(mut self, ink: Ink) -> Self {
+        self.ink = ink;
+        self
+    }
+}
+
+impl<M> From<KeyCap> for Node<M> {
+    fn from(k: KeyCap) -> Self {
+        let (height, pad, edge, deep) =
+            [(32.0, 9.0, 1.0, 3.0), (54.0, 20.0, 1.5, 5.0), (108.0, 28.0, 3.0, 9.0)][usize::from(k.size)];
+        let label: Node<M> = match k.size {
+            0 => text(k.words).size(14.0).medium().into(),
+            1 => text(k.words).size(18.0).medium().into(),
+            _ => crate::heading(k.words).size(32.0).face(Face::Heading).into(),
+        };
+        let mut parts = vec![label];
+        if let Some(i) = k.icon {
+            let (size, stroke) = [(16.0, 1.5), (22.0, 1.8), (38.0, 2.6)][usize::from(k.size)];
+            parts.push(icon(i, size, stroke, Ink::Text));
+        }
+        let gap = [6.0, 10.0, 56.0][usize::from(k.size)];
+        let inner = column([row(parts).gap(gap)]).justify(crate::Justify::Center).items(Align::Center);
+        inner
+            .height(height)
+            .min_width(height)
+            .pad_each(pad, 0.0, pad, deep - edge)
+            .edge(k.ink, [edge, edge, edge, deep])
+            .radius(RADIUS)
+    }
+}

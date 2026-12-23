@@ -1,0 +1,40 @@
+[package]
+name = "hale-ui"
+description = "The toolkit behind every one of Hale's own screens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["kms", "pointer", "wayland", "headless"]
+# PNG output and the test stage
+headless = ["dep:png"]
+# DRM/KMS with keyboards from evdev
+kms = ["dep:drm", "dep:xkbcommon"]
+# mouse and touchpad on the kms back end, through libinput
+pointer = ["kms", "dep:input"]
+# xdg-toplevel and layer-shell windows
+wayland = ["dep:smithay-client-toolkit", "dep:wayland-protocols"]
+
+[dependencies]
+swash = "0.2.11"
+serde = { workspace = true }
+rustix = { workspace = true }
+zeroize = "1.9.2"
+png = { version = "0.18.1", optional = true }
+drm = { version = "0.15.0", optional = true }
+xkbcommon = { version = "0.9.0", optional = true }
+input = { version = "0.10.0", optional = true, default-features = false, features = ["udev"] }
+smithay-client-toolkit = { version = "0.21.1", optional = true, default-features = false, features = ["calloop", "xkbcommon"] }
+wayland-protocols = { version = "0.32", optional = true, features = ["client", "staging"] }
+
+[build-dependencies]
+serde_json = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/hale-ui", "crates/hale-approve", "crates/hale-ui-demo"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+repository = "https://github.com/Hale-Linux/ui"
+publish = false
+
+[workspace.dependencies]
+hale-ui = { path = "crates/hale-ui", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+rustix = { version = "1.1.7", features = ["event", "fs", "mm", "net", "process", "stdio", "termios"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

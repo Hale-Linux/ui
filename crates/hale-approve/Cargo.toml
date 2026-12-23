@@ -1,0 +1,14 @@
+[package]
+name = "hale-approve"
+description = "The approval screen outside the desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hale-ui = { workspace = true, features = ["kms"] }
+
+[lints]
+workspace = true

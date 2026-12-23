@@ -1,0 +1,36 @@
+PREFIX ?= /usr
+DESTDIR ?=
+LIBEXEC = $(DESTDIR)$(PREFIX)/libexec/hale
+CARGO ?= cargo
+BRAND ?= ../brand
+export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
+
+PROGRAMS = hale-approve hale-ui-demo
+
+.PHONY: build check install tokens pictures clean
+
+build:
+	$(CARGO) build --release --locked $(addprefix -p ,$(PROGRAMS))
+	install -d build
+	cd $(CARGO_TARGET_DIR)/release && install -m 755 $(PROGRAMS) $(CURDIR)/build/
+
+check:
+	$(CARGO) fmt --all --check
+	$(CARGO) clippy --locked --workspace --all-targets --all-features -- -D warnings
+	$(CARGO) test --locked --workspace --all-features
+	@if [ -f $(BRAND)/tokens.json ] && ! cmp -s $(BRAND)/tokens.json crates/hale-ui/tokens.json; then \
+		echo "note: $(BRAND)/tokens.json has changed, run 'make tokens'"; fi
+
+install:
+	install -Dm 755 build/hale-approve $(LIBEXEC)/hale-approve
+
+# Takes over the brand's tokens.
+tokens:
+	cp $(BRAND)/tokens.json crates/hale-ui/tokens.json
+
+# Writes the pictures the tests draw to tests/out, for looking at them.
+pictures:
+	HALE_UI_OUT=$(CURDIR)/tests/out $(CARGO) test --locked --workspace --all-features
+
+clean:
+	rm -rf build tests/out

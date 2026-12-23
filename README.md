@@ -1,0 +1,30 @@
+# ui
+
+What Hale draws itself, outside of Plasma:
+
+* `crates/hale-ui`: the toolkit behind the installer, the login screen, the password prompt and the
+  approval screen. One software renderer, three places to show it: straight on the display (KMS), on a
+  Wayland desktop, or in memory for tests. No GPU, no Qt, no GTK.
+* `crates/hale-approve`: the root service with the bronze approval screen (contract 3.4 in `core`).
+* `crates/hale-ui-demo`: every component on one screen, for looking at and for tests in a virtual machine.
+
+## Building
+
+    make build      # into build/
+    make check      # formatting, lints, tests; needs no root, no display
+    make pictures   # the same tests, and keeps what they draw in tests/out
+    make install DESTDIR=…
+
+Needs Rust 1.90 and the headers of libinput, libudev, libxkbcommon and PAM.
+
+## Using the toolkit
+
+    [dependencies]
+    hale-ui = { git = "https://github.com/Hale-Linux/ui" }
+
+`cargo doc -p hale-ui --open` has the guide and an example. In short: a program is a type with a
+`view` that returns a page and an `update` that changes its state.
+
+Colours, sizes and times are generated from `crates/hale-ui/tokens.json`, a copy of the file in `brand`;
+`make tokens` takes over a new version. The embedded fonts are subsets of Inter, Schibsted Grotesk and
+JetBrains Mono (SIL Open Font License, see `crates/hale-ui/fonts`), made by `scripts/fonts.sh`.

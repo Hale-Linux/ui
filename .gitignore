@@ -1,0 +1,5 @@
+/target
+/build
+/tests/out
+*.actual.png
+*.diff.png
