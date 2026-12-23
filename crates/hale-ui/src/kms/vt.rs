@@ -1,0 +1,210 @@
+//! Virtual terminals: taking one, and always giving the old one back.
+
+use super::sys;
+use rustix::{
+    event::{PollFd, Timespec, poll},
+    fs::{Mode, OFlags, open},
+    io,
+    ioctl::Opcode,
+};
+use std::{
+    os::fd::OwnedFd,
+    time::{Duration, Instant},
+};
+
+const VT_OPENQRY: Opcode = 0x5600;
+const VT_SETMODE: Opcode = 0x5602;
+const VT_GETSTATE: Opcode = 0x5603;
+const VT_RELDISP: Opcode = 0x5605;
+const VT_ACTIVATE: Opcode = 0x5606;
+const VT_DISALLOCATE: Opcode = 0x5608;
+const KDSETMODE: Opcode = 0x4B3A;
+const KDGETMODE: Opcode = 0x4B3B;
+const KDGKBMODE: Opcode = 0x4B44;
+const KDSKBMODE: Opcode = 0x4B45;
+const KD_TEXT: usize = 0;
+const KD_GRAPHICS: usize = 1;
+const K_UNICODE: usize = 3;
+const K_OFF: usize = 4;
+const VT_ACKACQ: usize = 2;
+
+#[repr(C)]
+struct VtMode {
+    mode: u8,
+    waitv: u8,
+    relsig: i16,
+    acqsig: i16,
+    frsig: i16,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct VtStat {
+    active: u16,
+    signal: u16,
+    state: u16,
+}
+
+fn tty(number: u16) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    open(format!("/dev/tty{number}"), flags, Mode::empty())
+}
+
+/// The number of the terminal in front, if this system has terminals at all.
+pub fn active() -> Option<u16> {
+    let mut stat = VtStat::default();
+    // SAFETY: VT_GETSTATE fills a `vt_stat`, which `VtStat` mirrors.
+    unsafe { sys::value(tty(0).ok()?, VT_GETSTATE, &mut stat) }.ok()?;
+    Some(stat.active)
+}
+
+fn wait_for(number: u16, limit: Duration, mut meanwhile: impl FnMut()) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        if active() == Some(number) {
+            return true;
+        }
+        if Instant::now() > end {
+            return false;
+        }
+        meanwhile();
+        let nap = Timespec { tv_sec: 0, tv_nsec: 5_000_000 };
+        let _ = poll(&mut [] as &mut [PollFd<'_>], Some(&nap));
+    }
+}
+
+fn set(tty: &OwnedFd, op: Opcode, value: usize) -> io::Result<i32> {
+    // SAFETY: only used with the terminal calls above that take a number.
+    unsafe { sys::number(tty, op, value) }
+}
+
+/// Brings the terminal `to` to the front, for a supervisor whose screen died on terminal `from`. Does
+/// nothing when something else is in front already. True when `to` or something else than `from` is shown.
+pub fn give_back(from: u16, to: u16) -> bool {
+    if active() != Some(from) {
+        return true;
+    }
+    let Ok(old) = tty(from) else { return false };
+    // Whoever owned the terminal is gone, so nobody would answer; text mode lets the kernel switch alone.
+    let auto = &mut VtMode { mode: 0, waitv: 0, relsig: 0, acqsig: 0, frsig: 0 };
+    // SAFETY: VT_SETMODE reads a `vt_mode`, which `VtMode` mirrors.
+    let _ = unsafe { sys::value(&old, VT_SETMODE, auto) };
+    let _ = set(&old, KDSETMODE, KD_TEXT);
+    let _ = set(&old, KDSKBMODE, K_UNICODE);
+    for _ in 0..3 {
+        let _ = tty(0).and_then(|t| set(&t, VT_ACTIVATE, to.into()));
+        if wait_for(to, Duration::from_secs(1), || ()) {
+            drop(old);
+            let _ = tty(0).and_then(|t| set(&t, VT_DISALLOCATE, from.into()));
+            return true;
+        }
+    }
+    false
+}
+
+/// Frees a terminal that was only opened for us, once nothing has it open any more.
+struct Free(Option<u16>);
+
+impl Drop for Free {
+    fn drop(&mut self) {
+        if let Some(number) = self.0.filter(|n| active() != Some(*n)) {
+            let _ = tty(0).and_then(|t| set(&t, VT_DISALLOCATE, number.into()));
+        }
+    }
+}
+
+/// A terminal that belongs to us.
+pub(super) struct Vt {
+    any: OwnedFd,
+    tty: OwnedFd,
+    number: u16,
+    before: Option<u16>,
+    keyboard: i32,
+    // Dropped after `tty`, for its effect.
+    _free: Free,
+}
+
+impl Vt {
+    /// Takes terminal `number`, or a free one, and brings it to the front.
+    pub fn take(number: Option<u16>) -> io::Result<Self> {
+        let any = tty(0)?;
+        let fresh = number.is_none();
+        let number = match number {
+            Some(n) => n,
+            None => {
+                let mut free = 0i32;
+                // SAFETY: VT_OPENQRY writes one int.
+                unsafe { sys::value(&any, VT_OPENQRY, &mut free) }?;
+                u16::try_from(free).ok().filter(|n| (1..=63).contains(n)).ok_or(io::Errno::NODEV)?
+            }
+        };
+        let before = active().filter(|a| *a != number);
+        let tty = tty(number)?;
+        let mut old = (0i32, K_UNICODE as i32);
+        // SAFETY: both calls write one int.
+        unsafe {
+            sys::value(&tty, KDGETMODE, &mut old.0)?;
+            let _ = sys::value(&tty, KDGKBMODE, &mut old.1);
+        }
+        // A keyboard that is off or raw was left behind by a program that crashed.
+        let keyboard = if old.1 == K_OFF as i32 || old.1 == 0 { K_UNICODE as i32 } else { old.1 };
+        let vt = Self { any, tty, number, before, keyboard, _free: Free(fresh.then_some(number)) };
+        let _ = set(&vt.tty, KDSKBMODE, K_OFF);
+        set(&vt.tty, KDSETMODE, KD_GRAPHICS)?;
+        let asked =
+            &mut VtMode { mode: 1, waitv: 0, relsig: libc::SIGUSR1 as i16, acqsig: libc::SIGUSR2 as i16, frsig: 0 };
+        // SAFETY: VT_SETMODE reads a `vt_mode`, which `VtMode` mirrors.
+        unsafe { sys::value(&vt.tty, VT_SETMODE, asked) }?;
+        set(&vt.any, VT_ACTIVATE, number.into())?;
+        if wait_for(number, Duration::from_secs(4), || ()) { Ok(vt) } else { Err(io::Errno::TIMEDOUT) }
+    }
+
+    pub fn number(&self) -> u16 {
+        self.number
+    }
+
+    /// Lets the switch away from us happen.
+    pub fn allow_leave(&self) {
+        let _ = set(&self.tty, VT_RELDISP, 1);
+    }
+
+    /// Says that we saw that we are back in front.
+    pub fn confirm_return(&self) {
+        let _ = set(&self.tty, VT_RELDISP, VT_ACKACQ);
+    }
+
+    /// Asks for another terminal, as Ctrl+Alt+F2 does.
+    pub fn go_to(&self, number: u16) {
+        let _ = set(&self.any, VT_ACTIVATE, number.into());
+    }
+
+    /// Leaves the terminal as it is, in graphics mode, to the next program on it.
+    pub fn linger(self) {
+        let this = std::mem::ManuallyDrop::new(self);
+        let auto = &mut VtMode { mode: 0, waitv: 0, relsig: 0, acqsig: 0, frsig: 0 };
+        // SAFETY: as in `take`.
+        let _ = unsafe { sys::value(&this.tty, VT_SETMODE, auto) };
+    }
+
+    /// Goes back to the terminal from before. The last picture stays until the other side draws.
+    fn go_back(&self) {
+        let Some(before) = self.before else { return };
+        if active() != Some(self.number) {
+            return;
+        }
+        self.go_to(before);
+        // The kernel asks us by signal whether we agree; answering early does no harm.
+        wait_for(before, Duration::from_secs(3), || self.allow_leave());
+    }
+}
+
+impl Drop for Vt {
+    fn drop(&mut self) {
+        self.go_back();
+        let auto = &mut VtMode { mode: 0, waitv: 0, relsig: 0, acqsig: 0, frsig: 0 };
+        // SAFETY: as in `take`.
+        let _ = unsafe { sys::value(&self.tty, VT_SETMODE, auto) };
+        let _ = set(&self.tty, KDSETMODE, KD_TEXT);
+        let _ = set(&self.tty, KDSKBMODE, self.keyboard as usize);
+    }
+}

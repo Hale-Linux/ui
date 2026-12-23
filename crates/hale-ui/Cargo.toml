@@ -12,11 +12,11 @@ default = ["kms", "pointer", "wayland", "headless"]
 # PNG output and the test stage
 headless = ["dep:png"]
 # DRM/KMS with keyboards from evdev
-kms = ["dep:drm", "dep:xkbcommon"]
+kms = ["dep:drm", "dep:libc", "dep:xkbcommon"]
 # mouse and touchpad on the kms back end, through libinput
 pointer = ["kms", "dep:input"]
 # xdg-toplevel and layer-shell windows
-wayland = ["dep:smithay-client-toolkit", "dep:wayland-protocols"]
+wayland = ["dep:smithay-client-toolkit", "dep:wayland-protocols", "dep:xkbcommon"]
 
 [dependencies]
 swash = "0.2.11"
@@ -24,9 +24,10 @@ serde = { workspace = true }
 rustix = { workspace = true }
 zeroize = "1.9.2"
 png = { version = "0.18.1", optional = true }
+libc = { version = "0.2.192", optional = true }
 drm = { version = "0.15.0", optional = true }
 xkbcommon = { version = "0.9.0", optional = true }
-input = { version = "0.10.0", optional = true, default-features = false, features = ["udev"] }
+input = { version = "0.10.0", optional = true, default-features = false, features = ["udev", "libinput_1_21"] }
 smithay-client-toolkit = { version = "0.21.1", optional = true, default-features = false, features = ["calloop", "xkbcommon"] }
 wayland-protocols = { version = "0.32", optional = true, features = ["client", "staging"] }
 

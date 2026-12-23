@@ -302,6 +302,19 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_elsewhere_does_no_harm() {
+        let corner = Px::new(80, 0, 95, 10);
+        let layer = |shape| Item { area: corner, clip: corner, shape };
+        let open = Shape::Open { opacity: 255, radius: 4.0, corners: Corners::ALL };
+        let scene =
+            Scene::new(ALL, vec![fill(ALL, NIGHT.base), layer(open), fill(corner, NIGHT.red), layer(Shape::Close)]);
+        let mut p = vec![0; 6000];
+        render(&scene, Px::new(2, 20, 30, 60), &mut p);
+        render(&scene, Px::new(2, 2, 30, 8), &mut p);
+        assert_eq!(p[20 * 100 + 2], p[3 * 100 + 29]);
+    }
+
+    #[test]
     fn a_layer_fades_as_one_piece() {
         let white = Color::rgba(255, 255, 255, 255);
         let layer = |shape| Item { area: ALL, clip: ALL, shape };

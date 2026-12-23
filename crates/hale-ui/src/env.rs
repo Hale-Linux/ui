@@ -75,6 +75,8 @@ pub struct Env {
     pub caps: bool,
     /// The keyboard layout in short form (`TR`), empty when unknown.
     pub layout: String,
+    /// Whether anybody can type. `false` when no keyboard is plugged in, or none that counts here.
+    pub keyboard: bool,
     pub(crate) focus: Option<Id>,
     pub(crate) hover: Option<Id>,
     pub(crate) down: Option<Id>,
@@ -95,6 +97,7 @@ impl Env {
             now: 0.0,
             caps: false,
             layout: String::new(),
+            keyboard: true,
             focus: None,
             hover: None,
             down: None,

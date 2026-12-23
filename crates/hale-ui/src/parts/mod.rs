@@ -20,7 +20,7 @@ pub use field::{Field, field, password};
 pub use horizon::{Horizon, horizon};
 pub use note::{Tone, note};
 pub use page::{Page, page};
-pub use press::{Action, KeyCap, Link, action, key_cap, link};
+pub use press::{Action, KeyCap, Link, action, icon, key_cap, link};
 pub use progress::{Progress, progress};
 pub use ring::{Ring, ring, state_word};
 pub use sheet::{Sheet, sheet};

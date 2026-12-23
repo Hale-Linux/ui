@@ -141,6 +141,11 @@ impl Damage {
         }
     }
 
+    /// Forgets everything.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
     /// Whether nothing has to be drawn.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()

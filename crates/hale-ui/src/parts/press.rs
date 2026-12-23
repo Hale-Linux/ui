@@ -8,7 +8,8 @@ use crate::{
     tokens::{Ink, LINE_FOCUS, LINE_REST, RADIUS},
 };
 
-pub(crate) fn icon<M>(icon: Icon, size: f32, stroke: f32, ink: Ink) -> Node<M> {
+/// A sign of `size`, drawn with a line `stroke` wide: 24 and 1.5 are the usual values.
+pub fn icon<M>(icon: Icon, size: f32, stroke: f32, ink: Ink) -> Node<M> {
     Node::new(Kind::Icon { icon, size, stroke, ink })
 }
 

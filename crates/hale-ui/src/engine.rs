@@ -165,6 +165,7 @@ impl<A: App> Engine<A> {
             }
             Event::Caps(on) => self.env.caps = on,
             Event::Layout(name) => self.env.layout = name,
+            Event::Keyboard(there) => self.env.keyboard = there,
         }
     }
 

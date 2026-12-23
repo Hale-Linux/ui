@@ -123,4 +123,6 @@ pub enum Event {
     Caps(bool),
     /// The keyboard layout in use, in short form: `TR`.
     Layout(String),
+    /// Whether there is a keyboard at all.
+    Keyboard(bool),
 }

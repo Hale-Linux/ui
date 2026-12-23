@@ -217,6 +217,9 @@ impl Strip<'_> {
     /// Lays a finished layer of the same size over this strip.
     pub fn layer(&mut self, clip: Px, layer: &[u32], area: Px, radius: f32, corners: Corners, opacity: u8) {
         let a = area.intersect(&clip).intersect(&self.area);
+        if a.is_empty() {
+            return;
+        }
         let (up, down) = (if corners.top { radius } else { 0.0 }, if corners.bottom { radius } else { 0.0 });
         let deep = radius.ceil() as i32;
         for y in a.y0..a.y1 {
