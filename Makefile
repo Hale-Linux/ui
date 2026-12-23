@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
 PROGRAMS = hale-approve hale-ui-demo
 
-.PHONY: build check install tokens pictures clean
+.PHONY: build check vm install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix -p ,$(PROGRAMS))
@@ -20,6 +20,10 @@ check:
 	$(CARGO) test --locked --workspace --all-features
 	@if [ -f $(BRAND)/tokens.json ] && ! cmp -s $(BRAND)/tokens.json crates/hale-ui/tokens.json; then \
 		echo "note: $(BRAND)/tokens.json has changed, run 'make tokens'"; fi
+
+# Shows the demo on a real kernel in QEMU: make vm TREE=/path/to/an/unpacked/image
+vm: build
+	cd tests/vm && python3 demo.py --tree $(TREE) --program $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/vm
 
 install:
 	install -Dm 755 build/hale-approve $(LIBEXEC)/hale-approve
