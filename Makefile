@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
 PROGRAMS = hale-approve hale-ui-demo
 
-.PHONY: build check vm install tokens pictures clean
+.PHONY: build check vm desktop install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix -p ,$(PROGRAMS))
@@ -24,6 +24,12 @@ check:
 # Shows the demo on a real kernel in QEMU: make vm TREE=/path/to/an/unpacked/image
 vm: build
 	cd tests/vm && python3 demo.py --tree $(TREE) --program $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/vm
+
+# Shows it as a window and as an overlay in the KWin of the same image; needs proot, see tests/wayland/kwin.sh
+desktop:
+	$(CARGO) build --release --locked -p hale-ui -p hale-ui-demo --example fake-input --bin hale-ui-demo
+	tests/wayland/kwin.sh -r $(TREE) -o tests/out/wayland -t tests/wayland/demo.sh \
+		$(CARGO_TARGET_DIR)/release/hale-ui-demo $(CARGO_TARGET_DIR)/release/examples/fake-input
 
 install:
 	install -Dm 755 build/hale-approve $(LIBEXEC)/hale-approve

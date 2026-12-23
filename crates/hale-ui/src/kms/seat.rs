@@ -207,11 +207,12 @@ impl<A: App> Seat<A> {
     }
 
     fn tell(&mut self, events: Vec<Event>) {
+        let now = self.now();
         for event in events {
             if matches!(&event, Event::Key(k) if k.press == Press::Down && k.text.is_some()) {
                 self.pointer.hide(&mut self.display.outputs);
             }
-            self.engine.input(event);
+            self.engine.input(now, event);
         }
     }
 
@@ -259,7 +260,7 @@ impl<A: App> Seat<A> {
                 self.pointer.wanted = show && self.setup.pointer;
                 if !show {
                     self.pointer.hide(&mut self.display.outputs);
-                    self.engine.input(Event::Leave);
+                    self.tell(vec![Event::Leave]);
                 }
             }
         }
@@ -404,7 +405,7 @@ impl<A: App> Seat<A> {
                 ("drm", ..) => self.recheck = Some(Instant::now() + Duration::from_millis(400)),
                 _ => continue,
             }
-            self.engine.input(Event::Keyboard(!self.keyboards.is_empty()));
+            self.tell(vec![Event::Keyboard(!self.keyboards.is_empty())]);
         }
     }
 

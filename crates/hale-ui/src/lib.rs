@@ -93,6 +93,8 @@ pub mod headless;
 mod keysym;
 #[cfg(feature = "kms")]
 pub mod kms;
+#[cfg(feature = "wayland")]
+pub mod wayland;
 
 pub use app::{App, Cx, Request};
 pub use engine::{Engine, Options};

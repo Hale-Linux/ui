@@ -57,6 +57,8 @@ pub struct Engine<A: App> {
     sender: Sender<A::Msg>,
     requests: Vec<Request>,
     dirty: bool,
+    /// What changed on every screen since the last frame.
+    damage: Vec<Damage>,
     wake: f64,
     quit: Option<i32>,
 }
@@ -79,6 +81,7 @@ impl<A: App> Engine<A> {
             sender: Sender::new(),
             requests: Vec::new(),
             dirty: true,
+            damage: Vec::new(),
             wake: f64::INFINITY,
             quit: None,
         };
@@ -103,6 +106,7 @@ impl<A: App> Engine<A> {
     /// Removes all screens, for instance because a monitor was plugged in.
     pub fn clear_screens(&mut self) {
         self.screens.clear();
+        self.damage.clear();
         self.pointer = None;
     }
 
@@ -150,8 +154,14 @@ impl<A: App> Engine<A> {
         }
     }
 
-    /// Something the person did.
-    pub fn input(&mut self, event: Event) {
+    /// Something the person did, and when, on the clock of [`frame`](Engine::frame).
+    pub fn input(&mut self, now: f64, event: Event) {
+        // The last frame may be long ago; whatever starts with this event starts now.
+        self.env.now = now.max(self.env.now);
+        if self.dirty && matches!(event, Event::Key(_) | Event::Button(_)) {
+            // What a key does depends on the page it meets, and the one before may have changed it.
+            self.refresh();
+        }
         self.dirty = true;
         match event {
             Event::Key(key) => self.on_key(&key),
@@ -182,12 +192,20 @@ impl<A: App> Engine<A> {
             self.send(msg);
         }
         self.advance_hold();
-        if !self.dirty && self.env.now < self.wake {
-            return self.screens.iter().map(|_| Damage::default()).collect();
+        if self.dirty || self.env.now >= self.wake {
+            self.refresh();
         }
+        let mut damage = std::mem::take(&mut self.damage);
+        damage.resize_with(self.screens.len(), Damage::default);
+        damage
+    }
+
+    /// Lays out every screen again and collects what changed.
+    fn refresh(&mut self) {
         self.dirty = false;
         self.studio.shaper.begin_frame();
-        let mut damage: Vec<Damage> = self.screens.iter().map(|_| Damage::default()).collect();
+        let mut damage = std::mem::take(&mut self.damage);
+        damage.resize_with(self.screens.len(), Damage::default);
         // The first page of a kind may hand the focus to one of its components: then draw it again.
         for _ in 0..3 {
             self.wake = f64::INFINITY;
@@ -201,7 +219,7 @@ impl<A: App> Engine<A> {
         if self.hold.is_some() {
             self.wake = self.wake.min(self.env.now + FRAME);
         }
-        damage
+        self.damage = damage;
     }
 
     fn build(&mut self, i: usize) -> Damage {
@@ -337,5 +355,98 @@ impl<A: App> Engine<A> {
         let mut cx = self.cx();
         self.app.key(key, &mut cx);
         self.apply(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        input::{Code, Key},
+        node::Node,
+        prelude::*,
+    };
+
+    #[derive(Default)]
+    struct Form {
+        name: String,
+        held: bool,
+        rang: bool,
+    }
+
+    #[derive(Clone)]
+    enum Msg {
+        Name(String),
+        Held,
+        Rang,
+    }
+
+    impl App for Form {
+        type Msg = Msg;
+
+        fn view(&self, _: &Env) -> Node<Msg> {
+            col![
+                field("name", "Name", &*self.name, Msg::Name).autofocus(),
+                action("Hold", Msg::Held).id("hold").hold(2000.0)
+            ]
+        }
+
+        fn update(&mut self, msg: Msg, _: &mut Cx<Msg>) {
+            match msg {
+                Msg::Name(name) => self.name = name,
+                Msg::Held => self.held = true,
+                Msg::Rang => self.rang = true,
+            }
+        }
+
+        fn key(&mut self, key: &Key, cx: &mut Cx<Msg>) {
+            if key.code == Code::Escape && key.press == Press::Down {
+                cx.after(1000.0, Msg::Rang);
+            }
+        }
+    }
+
+    fn open() -> Engine<Form> {
+        let mut engine = Engine::new(Form::default(), Options::default());
+        engine.add_screen(800, 600, 1.0);
+        engine.frame(0.0);
+        engine
+    }
+
+    #[test]
+    fn keys_that_arrive_together_all_count() {
+        let mut engine = open();
+        for c in "şule".chars() {
+            engine.input(5.0, Event::Key(Key::down(Code::Char(c))));
+            engine.input(5.0, Event::Key(Key::up(Code::Char(c))));
+        }
+        assert!(!engine.frame(6.0)[0].is_empty());
+        assert_eq!(engine.app().name, "şule");
+    }
+
+    #[test]
+    fn a_hold_begins_with_the_key_even_after_a_long_rest() {
+        let mut engine = open();
+        engine.input(60_000.0, Event::Key(Key::down(Code::Tab)));
+        engine.frame(60_000.0);
+        // Nothing happens for ten minutes, and nothing is drawn.
+        engine.input(660_000.0, Event::Key(Key::down(Code::Enter)));
+        for ms in [1.0, 1000.0, 1999.0] {
+            engine.frame(660_000.0 + ms);
+            assert!(!engine.app().held, "after {ms} ms");
+        }
+        engine.frame(662_001.0);
+        assert!(engine.app().held);
+    }
+
+    #[test]
+    fn a_timer_begins_with_the_key_that_set_it() {
+        let mut engine = open();
+        engine.input(90_000.0, Event::Key(Key::down(Code::Escape)));
+        engine.frame(90_001.0);
+        assert!(!engine.app().rang);
+        assert!((engine.wake_at() - 91_000.0).abs() < 1.0);
+        engine.frame(91_000.0);
+        assert!(engine.app().rang);
     }
 }

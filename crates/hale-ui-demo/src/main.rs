@@ -1,13 +1,19 @@
 //! Shows the gallery on the display itself, in a window, or in a picture.
 
-use hale_ui::{Lang, Mood, Options, headless::Stage, kms, same};
+use hale_ui::{
+    Lang, Mood, Options,
+    headless::Stage,
+    kms,
+    wayland::{self, Surface},
+};
 use hale_ui_demo::{Gallery, PAGES};
 use std::{process::ExitCode, time::Duration};
 
 const HELP: &str = "\
 hale-ui-demo [kms | window | overlay | png FILE]
     kms                 straight on the display, as root (the default)
-    window, overlay     on a Wayland desktop
+    window              on a Wayland desktop
+    overlay             a question for the password above the desktop
     png FILE            into a picture
 Options:
     --page N            1 to 5
@@ -92,7 +98,16 @@ fn show(w: Wanted) -> std::io::Result<i32> {
             stage.save(&w.file).map(|()| 0)
         }
         "kms" => kms::run(Gallery::new(w.page, w.runs), w.options, w.setup),
-        _ => Err(std::io::Error::other("not built yet")),
+        "overlay" => wayland::run(Gallery::prompt(), w.options, Surface::Overlay { name: "hale-ui-demo".to_owned() }),
+        _ => {
+            let window = Surface::Window {
+                title: "Hale".to_owned(),
+                app_id: "hale-ui-demo".to_owned(),
+                size: (1366, 768),
+                smallest: (960, 640),
+            };
+            wayland::run(Gallery::new(w.page, w.runs), w.options, window)
+        }
     }
 }
 
@@ -101,7 +116,6 @@ fn main() -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    let _ = same("");
     match read(std::env::args().skip(1)).map(show) {
         Ok(Ok(code)) => ExitCode::from(code as u8),
         Ok(Err(e)) => {

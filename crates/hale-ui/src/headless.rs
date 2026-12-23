@@ -83,7 +83,7 @@ impl<A: App> Stage<A> {
 
     /// Anything a person can do.
     pub fn event(&mut self, event: Event) {
-        self.engine.input(event);
+        self.engine.input(self.now, event);
         self.settle();
     }
 

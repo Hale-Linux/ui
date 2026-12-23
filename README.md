@@ -14,6 +14,7 @@ What Hale draws itself, outside of Plasma:
     make check      # formatting, lints, tests; needs no root, no display
     make pictures   # the same tests, and keeps what they draw in tests/out
     make vm TREE=…  # the display back end on a real kernel in QEMU, without KVM; TREE is an unpacked image
+    make desktop TREE=…  # the Wayland back end in that image's own KWin, without a screen
     make install DESTDIR=…
 
 Needs Rust 1.90 and the headers of libinput, libudev, libxkbcommon and PAM.

@@ -273,4 +273,27 @@ impl Gallery {
         .gap(16.0);
         stack![first, sheet("about", [words]).floating().at(Align::Center, Align::Center)].fill()
     }
+    /// How the question for a password looks above the desktop.
+    pub(crate) fn question(&self) -> Node<Msg> {
+        let words = col![
+            row![ring(RingState::Waiting), heading(t("Şifren gerekiyor", "Your password is needed")).size(26.0)]
+                .gap(16.0)
+                .items(Align::Center),
+            text(t("Hale, Docker’ı kurmak istiyor.", "Hale wants to install Docker.")).size(16.0).ink(Ink::Text2),
+            password("pass", t("Şifren", "Your password"), &self.pass, Msg::Pass)
+                .reveal(self.shown, Msg::Reveal)
+                .autofocus(),
+            row![
+                key_cap("Esc"),
+                text(t("Vazgeç", "Cancel")).size(15.0).ink(Ink::Text2),
+                spring(),
+                action(t("Sürdür", "Continue"), Msg::Next)
+            ]
+            .gap(10.0)
+            .items(Align::Center),
+        ]
+        .gap(20.0);
+        let ground = space().fill().back(Ink::Raw(Mood::Night.palette().sky.fade(0.6)));
+        stack![ground, sheet("prompt", [words]).floating().width(520.0).at(Align::Center, Align::Center)].fill()
+    }
 }

@@ -40,6 +40,7 @@ pub struct Gallery {
     runs: bool,
     mood: Mood,
     still: bool,
+    prompt: bool,
 }
 
 /// Number of pages.
@@ -63,7 +64,14 @@ impl Gallery {
             runs,
             mood: Mood::Night,
             still: false,
+            prompt: false,
         }
+    }
+
+    /// Only a question for the password, with the desktop behind it. Ends with 0 for `hale`, 2 for
+    /// anything else and 1 after Esc.
+    pub fn prompt() -> Self {
+        Self { prompt: true, pass: Secret::default(), ..Self::new(0, false) }
     }
 
     /// Shows the sheet from the start.
@@ -94,6 +102,7 @@ impl App for Gallery {
 
     fn view(&self, env: &Env) -> Node<Msg> {
         match self.page {
+            _ if self.prompt => self.question(),
             0 => self.form(env),
             1 => self.lists(env),
             2 => self.work(env),
@@ -118,6 +127,7 @@ impl App for Gallery {
             Msg::Switch => self.on = !self.on,
             Msg::Sheet(open) => self.sheet = open,
             Msg::Held => self.held += 1,
+            Msg::Next if self.prompt => cx.quit(if self.pass.reveal() == "hale" { 0 } else { 2 }),
             Msg::Next => self.page = (self.page + 1) % PAGES,
             Msg::Step => {
                 self.part = if self.part >= 1.0 { 0.0 } else { (self.part + 0.01).min(1.0) };
@@ -132,7 +142,7 @@ impl App for Gallery {
         }
         match key.code {
             Code::Escape if self.sheet => self.sheet = false,
-            Code::Escape => cx.quit(0),
+            Code::Escape => cx.quit(i32::from(self.prompt)),
             Code::F(1) => self.page = (self.page + PAGES - 1) % PAGES,
             Code::F(2) => self.page = (self.page + 1) % PAGES,
             Code::F(3) => {
