@@ -1,7 +1,8 @@
 use crate::{
     env::Id,
     lang::{Words, bytes, percent, rate, remaining},
-    node::{Align, FILL, Length, Node, column, row, space, stack},
+    make::{column, row, space, stack},
+    node::{Align, FILL, Length, Node},
     parts::text,
     tokens::{Ink, LINE_FOCUS, LINE_REST, MOTION_SLOW},
 };

@@ -1,7 +1,8 @@
 use crate::{
     env::Id,
     lang::Words,
-    node::{Align, FILL, Kind, ListSpec, Node, column, row, space, stack},
+    make::{column, row, space, stack},
+    node::{Align, FILL, Kind, ListSpec, Node},
     parts::{press::icon, text},
     raster::Icon,
     tokens::{Ink, LINE_FOCUS, LINE_HAIRLINE, RADIUS},

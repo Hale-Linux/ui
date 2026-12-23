@@ -1,7 +1,8 @@
 use crate::{
     env::Id,
     lang::{Words, t},
-    node::{Align, EditSpec, FILL, InputFn, Kind, Node, Value, column, row, space, stack},
+    make::{column, row, space, stack},
+    node::{Align, EditSpec, FILL, InputFn, Kind, Node, Value},
     parts::{link, press::icon, text},
     raster::Icon,
     secret::Secret,

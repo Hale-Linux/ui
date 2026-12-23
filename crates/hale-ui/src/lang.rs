@@ -44,8 +44,9 @@ impl Lang {
     }
 }
 
-/// The same text in both languages. The wire form is `{"tr": "…", "en": "…"}`.
+/// The same text in both languages. The wire form is `{"tr": "…", "en": "…"}`; a missing one is empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Words {
     /// Turkish.
     pub tr: Cow<'static, str>,

@@ -43,7 +43,10 @@ fn a_page_can_be_used_without_a_mouse() {
 fn the_ring_closes_only_when_the_key_is_held_to_the_end() {
     let mut stage = Stage::new(Gallery::new(4, false), 1366, 768, 1.0, Options::default());
     stage.hold(Code::Enter);
-    stage.advance(1900.0);
+    for _ in 0..19 {
+        stage.advance(100.0);
+        assert!(stage.is_consistent(), "the closing ring left something behind");
+    }
     stage.release(Code::Enter);
     stage.advance(1000.0);
     assert_eq!(stage.app().held(), 0);

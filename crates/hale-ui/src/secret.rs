@@ -1,16 +1,17 @@
 //! A password while it is being typed.
 
-use std::{fmt, rc::Rc};
+use std::{fmt, sync::Arc};
 use zeroize::Zeroizing;
 
-/// Text that is wiped from memory when the last copy goes away, and that never shows up in logs.
+/// Text that is wiped from memory when the last copy goes away, and that never shows up in logs. It can
+/// be handed to another thread, for the program that checks it.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Secret(Rc<Zeroizing<String>>);
+pub struct Secret(Arc<Zeroizing<String>>);
 
 impl Secret {
     /// Takes over a text.
     pub fn new(text: String) -> Self {
-        Self(Rc::new(Zeroizing::new(text)))
+        Self(Arc::new(Zeroizing::new(text)))
     }
 
     /// The text itself. Copy it as rarely as possible.

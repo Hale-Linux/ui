@@ -1,6 +1,7 @@
 use crate::{
     lang::Words,
-    node::{Align, FILL, Node, column, row, space, stack},
+    make::{column, row, space, stack},
+    node::{Align, FILL, Node},
     parts::{ring, text},
     raster::RingState,
     tokens::Ink,

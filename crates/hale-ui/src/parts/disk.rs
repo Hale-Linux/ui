@@ -1,6 +1,7 @@
 use crate::{
     lang::{Words, bytes},
-    node::{Align, FILL, Length, Node, column, row, space},
+    make::{column, row, space},
+    node::{Align, FILL, Length, Node},
     parts::text,
     tokens::{Ink, LINE_REST, RADIUS},
 };

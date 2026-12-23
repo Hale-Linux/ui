@@ -4,6 +4,7 @@
 //! decides about the size and the scale, fractions included; the picture is drawn in real pixels.
 
 mod client;
+mod keymap;
 mod surface;
 
 use crate::{

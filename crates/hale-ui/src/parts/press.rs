@@ -1,7 +1,8 @@
 use crate::{
     env::Id,
     lang::Words,
-    node::{Align, FILL, Kind, Node, column, row, space, stack},
+    make::{column, row, space, stack},
+    node::{Align, FILL, Kind, Node},
     parts::text,
     raster::Icon,
     text::Face,
@@ -164,11 +165,12 @@ pub struct KeyCap {
     size: u8,
     icon: Option<Icon>,
     ink: Ink,
+    down: bool,
 }
 
 /// A key: `key_cap("Esc")`.
 pub fn key_cap(words: impl Into<Words>) -> KeyCap {
-    KeyCap { words: words.into(), size: 0, icon: None, ink: Ink::Border }
+    KeyCap { words: words.into(), size: 0, icon: None, ink: Ink::Border, down: false }
 }
 
 impl KeyCap {
@@ -195,6 +197,12 @@ impl KeyCap {
         self.ink = ink;
         self
     }
+
+    /// Shows it pushed down, while a finger is on the real one.
+    pub fn pressed(mut self, down: bool) -> Self {
+        self.down = down;
+        self
+    }
 }
 
 impl<M> From<KeyCap> for Node<M> {
@@ -213,11 +221,13 @@ impl<M> From<KeyCap> for Node<M> {
         }
         let gap = [6.0, 10.0, 56.0][usize::from(k.size)];
         let inner = column([row(parts).gap(gap)]).justify(crate::Justify::Center).items(Align::Center);
-        inner
-            .height(height)
+        let sunk = if k.down { deep - edge - 1.0 } else { 0.0 };
+        let cap = inner
+            .height(height - sunk)
             .min_width(height)
-            .pad_each(pad, 0.0, pad, deep - edge)
-            .edge(k.ink, [edge, edge, edge, deep])
-            .radius(RADIUS)
+            .pad_each(pad, 0.0, pad, deep - edge - sunk)
+            .edge(k.ink, [edge, edge, edge, deep - sunk])
+            .radius(RADIUS);
+        if k.down { stack([cap]).pad_each(0.0, sunk, 0.0, 0.0) } else { cap }
     }
 }

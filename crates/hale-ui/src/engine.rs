@@ -206,13 +206,15 @@ impl<A: App> Engine<A> {
         self.studio.shaper.begin_frame();
         let mut damage = std::mem::take(&mut self.damage);
         damage.resize_with(self.screens.len(), Damage::default);
-        // The first page of a kind may hand the focus to one of its components: then draw it again.
+        // The first page of a kind may hand the focus to one of its components, or turn out to be
+        // longer than the screen: then the program has to see it again.
         for _ in 0..3 {
             self.wake = f64::INFINITY;
             for (i, d) in damage.iter_mut().enumerate() {
                 d.extend(&self.build(i));
             }
-            if !self.settle_focus() {
+            let read = self.note_ends();
+            if !self.settle_focus() && !read {
                 break;
             }
         }
@@ -220,6 +222,19 @@ impl<A: App> Engine<A> {
             self.wake = self.wake.min(self.env.now + FRAME);
         }
         self.damage = damage;
+    }
+
+    /// Remembers which scroll areas show their end. True when there is a new one.
+    fn note_ends(&mut self) -> bool {
+        let (ui, read) = (&self.ui, &mut self.env.read);
+        let mut new = false;
+        for r in self.screens.iter().flat_map(|s| &s.regions) {
+            if let What::Scroll { most } = r.what {
+                let at = ui.scrolls.get(&r.id).copied().unwrap_or(0.0);
+                new |= at >= most - 1.0 && read.insert(r.id);
+            }
+        }
+        new
     }
 
     fn build(&mut self, i: usize) -> Damage {
@@ -257,7 +272,7 @@ impl<A: App> Engine<A> {
     }
 
     pub(crate) fn cx(&self) -> Cx<A::Msg> {
-        Cx::new(self.sender.clone(), self.env.now, self.env.lang)
+        Cx::new(self.sender.clone(), &self.env)
     }
 
     pub(crate) fn apply(&mut self, cx: Cx<A::Msg>) {

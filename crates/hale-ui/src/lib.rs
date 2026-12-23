@@ -76,6 +76,7 @@ mod input;
 pub mod lang;
 mod layout;
 mod mail;
+mod make;
 mod node;
 mod parts;
 mod picture;
@@ -103,10 +104,8 @@ pub use geom::{Damage, Px, Rect};
 pub use input::{Code, Event, Key, Mods, Press};
 pub use lang::{Lang, Words, same, t};
 pub use mail::Sender;
-pub use node::{
-    Align, FILL, Justify, Length, Look, Node, Place, column, part, picture, pressable, row, scroll, space, spring,
-    stack,
-};
+pub use make::{Place, column, part, picture, pressable, row, scroll, space, spring, stack};
+pub use node::{Align, FILL, Justify, Length, Look, Node};
 pub use parts::*;
 pub use picture::Picture;
 pub use raster::{Icon, RingState};

@@ -1,6 +1,7 @@
 use crate::{
     env::Id,
-    node::{FILL, Node, column},
+    make::column,
+    node::{FILL, Node},
     tokens::{Ink, LINE_HAIRLINE, MOTION_NORMAL, RADIUS},
 };
 

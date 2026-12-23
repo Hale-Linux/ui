@@ -66,11 +66,12 @@ pub struct Cx<M> {
     sender: Sender<M>,
     now: f64,
     lang: Lang,
+    keyboard: bool,
 }
 
 impl<M> Cx<M> {
-    pub(crate) fn new(sender: Sender<M>, now: f64, lang: Lang) -> Self {
-        Self { commands: Vec::new(), sender, now, lang }
+    pub(crate) fn new(sender: Sender<M>, env: &Env) -> Self {
+        Self { commands: Vec::new(), sender, now: env.now, lang: env.lang, keyboard: env.keyboard }
     }
 
     /// Milliseconds since the screen was opened, on a clock that never jumps.
@@ -81,6 +82,11 @@ impl<M> Cx<M> {
     /// The language on screen.
     pub fn lang(&self) -> Lang {
         self.lang
+    }
+
+    /// Whether anybody can type; see [`Env::keyboard`].
+    pub fn keyboard(&self) -> bool {
+        self.keyboard
     }
 
     /// Closes the screen; `code` is what `run` returns.

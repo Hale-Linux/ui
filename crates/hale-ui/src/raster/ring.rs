@@ -113,6 +113,51 @@ impl RingShape {
         tiles
     }
 
+    /// The pixels that differ from `before`, when all that changed is how far a gap is open or how far
+    /// the progress is. `None` when more than that changed.
+    pub fn change(&self, before: &Self) -> Option<Vec<Px>> {
+        if (Self { state: self.state, ..*before }) != *self {
+            return None;
+        }
+        let gap = |s: RingState| match s {
+            RingState::Waiting => Some(RING_OPEN_GAP),
+            RingState::Closing(p) => Some(RING_OPEN_GAP * (1.0 - p.clamp(0.0, 1.0))),
+            RingState::Idle => Some(0.0),
+            _ => None,
+        };
+        let outer = self.size / 2.0;
+        let (weight, parts) = match (before.state, self.state) {
+            (RingState::Progress(a), RingState::Progress(b)) => {
+                let at = |p: f32| -90.0 + 360.0 * p.clamp(0.0, 1.0);
+                let factor = if self.size < 26.0 { 3.0 } else { RING_WORKING_WEIGHT };
+                (self.stroke * factor, vec![(at(a), at(b))])
+            }
+            (a, b) => {
+                let (a, b) = (gap(a)? / 2.0, gap(b)? / 2.0);
+                (self.stroke, vec![(RING_OPEN_AT + a, RING_OPEN_AT + b), (RING_OPEN_AT - a, RING_OPEN_AT - b)])
+            }
+        };
+        let middle = outer - weight / 2.0;
+        let step = weight.max(16.0);
+        let reach = weight / 2.0 + step / 2.0 + 2.0;
+        let mut out = Vec::new();
+        for (from, to) in parts {
+            let count = ((to - from).abs().to_radians() * middle / step).ceil() as i32;
+            for i in 0..=count {
+                let (x, y) = point(middle, from + (to - from) * i as f32 / count.max(1) as f32);
+                let (x, y) = (self.cx + x, self.cy + y);
+                let area = Px::new(
+                    (x - reach).floor() as i32,
+                    (y - reach).floor() as i32,
+                    (x + reach).ceil() as i32,
+                    (y + reach).ceil() as i32,
+                );
+                out.push(area.intersect(&self.bounds()));
+            }
+        }
+        Some(out)
+    }
+
     pub fn draw(&self, strip: &mut Strip, clip: Px, color: Color) {
         if self.state == RingState::Failed {
             let slip = point(RING_BROKEN_SLIP * self.size, RING_BROKEN_ANGLE);
@@ -267,6 +312,38 @@ mod tests {
             let expected = heavy * part + thin * (1.0 - part) + cap;
             assert!((ink(&p) / expected - 1.0).abs() < 0.02, "{part}: {} instead of {expected}", ink(&p));
         }
+    }
+
+    #[test]
+    fn a_change_holds_every_pixel_that_differs() {
+        use RingState::{Closing, Idle, Progress, Waiting};
+        let pairs = [
+            (Waiting, Closing(0.0)),
+            (Waiting, Closing(0.03)),
+            (Closing(0.2), Closing(0.9)),
+            (Closing(0.99), Idle),
+            (Progress(0.0), Progress(0.01)),
+            (Progress(0.42), Progress(0.47)),
+            (Progress(0.95), Progress(1.0)),
+        ];
+        for (size, stroke) in [(32.0, 2.0), (440.0, 5.0), (300.0, 14.0)] {
+            for (a, b) in pairs {
+                let ((old, side), (new, _)) = (draw(size, stroke, a), draw(size, stroke, b));
+                let c = side as f32 / 2.0;
+                let ring = |state| RingShape { cx: c, cy: c, size, stroke, state, turn: 0.0 };
+                let areas = ring(b).change(&ring(a)).expect("only the gap or the progress is different");
+                for i in (0..old.len()).filter(|i| old[*i] != new[*i]) {
+                    let (x, y) = (i as i32 % side, i as i32 / side);
+                    let held = areas.iter().any(|t| t.touches(&Px::new(x, y, x + 1, y + 1)));
+                    assert!(held, "{a:?} to {b:?} at {size}: {x},{y}");
+                }
+                assert!(ring(b).change(&RingShape { cx: c + 1.0, ..ring(a) }).is_none());
+            }
+        }
+        let ring = |state| RingShape { cx: 500.0, cy: 500.0, size: 854.0, stroke: 14.0, state, turn: 0.0 };
+        let small: i64 = ring(Closing(0.51)).change(&ring(Closing(0.5))).unwrap().iter().map(Px::area).sum();
+        assert!(small < 8000, "one frame of closing redraws {small} pixels");
+        assert!(ring(RingState::Failed).change(&ring(Idle)).is_none());
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
 };
 
@@ -81,6 +81,7 @@ pub struct Env {
     pub(crate) hover: Option<Id>,
     pub(crate) down: Option<Id>,
     pub(crate) held: Option<(Id, f32)>,
+    pub(crate) read: HashSet<Id>,
     eases: RefCell<HashMap<Id, Ease>>,
     pub(crate) next: Cell<f64>,
 }
@@ -102,6 +103,7 @@ impl Env {
             hover: None,
             down: None,
             held: None,
+            read: HashSet::new(),
             eases: RefCell::default(),
             next: Cell::new(f64::INFINITY),
         }
@@ -136,6 +138,12 @@ impl Env {
     pub fn held(&self, id: impl Into<Id>) -> f32 {
         let id = id.into();
         self.held.filter(|h| h.0 == id).map_or(0.0, |h| h.1)
+    }
+
+    /// Whether the end of a [`scroll`](crate::scroll) area was on screen at least once since it has this
+    /// name. True as well when everything fits. For pages where nothing may be overlooked.
+    pub fn read_to_end(&self, id: impl Into<Id>) -> bool {
+        self.read.contains(&id.into())
     }
 
     /// Asks for another frame in `ms`. Views that move on their own call this every time.

@@ -6,6 +6,7 @@
 //! [`give_back`] for that.
 
 mod card;
+mod display;
 pub mod evdev;
 mod keys;
 #[cfg(feature = "pointer")]
@@ -105,4 +106,4 @@ pub fn run_and_stay<A: App>(app: A, options: Options, setup: Setup) -> io::Resul
 }
 
 /// Keeps a picture on the monitors after its program ended.
-pub struct Stay(#[allow(dead_code)] seat::Picture);
+pub struct Stay(#[allow(dead_code)] display::Picture);

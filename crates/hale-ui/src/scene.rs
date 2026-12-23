@@ -89,6 +89,18 @@ impl Item {
         h.finish()
     }
 
+    /// For a ring that closes or advances: the hash of the same ring one frame ago, and what differs.
+    fn ring_before(&self, before: &Scene, left: &HashMap<u64, i32>) -> Option<(u64, Vec<Px>)> {
+        let Shape::Ring { ring, color } = &self.shape else { return None };
+        before.items.iter().zip(&before.hashes).find_map(|(old, hash)| match &old.shape {
+            Shape::Ring { ring: r, color: c } if c == color && old.clip == self.clip => {
+                left.get(hash).filter(|n| **n > 0)?;
+                Some((*hash, ring.change(r)?))
+            }
+            _ => None,
+        })
+    }
+
     /// The pixels that change when this item appears or goes away.
     fn touch(&self, damage: &mut Damage) {
         match &self.shape {
@@ -160,7 +172,14 @@ impl Scene {
                     *n -= 1;
                     kept_new.push(*hash);
                 }
-                _ => item.touch(&mut damage),
+                _ => match item.ring_before(before, &count) {
+                    Some((old, areas)) => {
+                        *count.entry(old).or_default() -= 1;
+                        kept_new.push(old);
+                        areas.iter().for_each(|a| damage.add(a.intersect(&item.clip)));
+                    }
+                    None => item.touch(&mut damage),
+                },
             }
         }
         let mut kept_old = Vec::with_capacity(kept_new.len());
