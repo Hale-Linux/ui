@@ -210,6 +210,7 @@ impl<A: App> Engine<A> {
     pub(crate) fn focus_on(&mut self, id: Id) {
         self.env.focus = Some(id);
         let Some(region) = self.region(id) else { return };
+        let (rect, area) = (region.rect, region.inside);
         if let What::Edit { value, .. } = &region.what {
             let end = match value {
                 Value::Plain(v) => v.len(),
@@ -217,10 +218,8 @@ impl<A: App> Engine<A> {
             };
             let all = Caret { at: end, mark: if matches!(value, Value::Plain(_)) { 0 } else { end } };
             self.ui.carets.insert(id, all);
-            return;
         }
-        let Some(area) = region.inside else { return };
-        let (rect, Some(outer)) = (region.rect, self.region(area)) else { return };
+        let Some((area, outer)) = area.and_then(|a| Some((a, self.region(a)?))) else { return };
         let What::Scroll { most, far, .. } = outer.what else { return };
         let now = self.ui.scrolls.get(&area).copied().unwrap_or(0.0).min(most);
         let (above, below) = (rect.y - outer.rect.y - 16.0, rect.y + rect.h + 16.0 - outer.rect.y - outer.rect.h);

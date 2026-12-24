@@ -52,6 +52,31 @@ fn everything_that_can_be_reached_is_told() {
     }
 }
 
+/// A field far down a page that scrolls.
+struct Far;
+
+impl App for Far {
+    type Msg = String;
+
+    fn view(&self, _: &Env) -> Node<String> {
+        scroll("page", col![space().height(900.0), field("far", "Name", "", |s| s)].pad(20.0))
+    }
+
+    fn update(&mut self, _: String, _: &mut Cx<String>) {}
+}
+
+#[test]
+fn a_field_comes_into_view_when_tab_reaches_it() {
+    let mut stage = Stage::new(Far, 500, 400, 1.0, Options::default());
+    let high = |s: &Stage<Far>| s.reach().iter().find(|r| r.id == "far".into()).unwrap().seen[3];
+    assert!(high(&stage) < 1.0, "it is below the end of the window");
+    stage.press(Code::Tab);
+    stage.press(Code::Tab);
+    assert!(stage.focused("far"));
+    let seen = high(&stage);
+    assert!(seen > 15.0, "nobody types into what cannot be seen, only {seen} of the line is there");
+}
+
 #[test]
 #[cfg(debug_assertions)]
 #[should_panic(expected = "a scroll area at")]
