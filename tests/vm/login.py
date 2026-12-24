@@ -14,10 +14,17 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image
+
 from initramfs import Pack
 from machine import GPUS, Machine
 
+# Typed on a Turkish keyboard, whose i is where the American one has the apostrophe.
 PASSWORD = "gizli123"
+TYPED = PASSWORD.replace("i", "'")
+# As hale-firstboot writes it for Turkish Q.
+CONSOLE = "KEYMAP=tr\nFONT=eurlatgr\nXKBLAYOUT=tr\nXKBMODEL=pc105\n"
+ORANGE = (0xD3, 0xA8, 0x69)
 HOME = "/var/home/deniz"
 # What Plasma would be: it writes down how it was started and then draws after some seconds.
 PLASMA = """#!/usr/bin/bash
@@ -47,7 +54,7 @@ ExecStart=/usr/bin/bash -c "mkdir -p /var/home/deniz /var/home/zeynep /run/start
 """
 PAM = """env faildelay unix deny permit localuser succeed_if nologin selinux sepermit loginuid keyinit namespace limits
     systemd umask lastlog2 pwquality usertype"""
-PROGRAMS = """greetd chvt mv cp sleep agetty login su loginctl env id tty chown touch journalctl unix_chkpwd true sed find
+PROGRAMS = """greetd chvt mv cp sleep agetty login su loginctl env id tty chown touch journalctl setleds unix_chkpwd true sed find
     systemctl grep date bash pkaction pkcheck setfont loadkeys ls ps passwd kill pkttyagent"""
 
 
@@ -62,6 +69,11 @@ class Test:
 
     def shot(self, name, settle=0.5):
         return self.vm.shot(self.out / f"{self.name}-{name}.png", settle=settle)
+
+    def warns(self, name):
+        """Whether the sign of Caps Lock is there: nothing else on this screen is orange."""
+        picture = Image.open(self.shot(name)).convert("RGB")
+        return sum(n for n, c in picture.getcolors(1 << 24) if max(abs(a - b) for a, b in zip(c, ORANGE)) < 12) > 60
 
     def until(self, what, test, seconds=40):
         end = time.time() + seconds
@@ -127,6 +139,15 @@ def main_path(t):
     all_, own = t.memory(t.screen())
     t.check("it needs less than 40 MB", all_ < 40 * 1024, f"{all_} KiB resident, {own} KiB of its own")
 
+    # Two people, and nobody was here before: the list comes first.
+    vm.press("ret")
+    t.quiet()
+    t.shot("1a-password")
+    # With Caps Lock on, a wrong password has a reason, and the screen says so.
+    t.check("nothing is said about Caps Lock while it is off", not t.warns("1a-password"))
+    vm.press("caps_lock")
+    t.quiet()
+    t.check("Caps Lock is told", t.warns("1b-caps"))
     vm.write("yanlis")
     t.shot("2-typed")
     vm.press("ret")
@@ -137,8 +158,17 @@ def main_path(t):
     t.quiet()
     t.shot("4-wrong")
     t.check("a wrong password opens nothing", not vm.run("ls /run/started"))
+    t.check("and Caps Lock is still told beside it", t.warns("4-wrong"))
+    vm.press("caps_lock")
+    t.quiet()
+    t.check("until it is off", not t.warns("4b-caps-off"))
+    # Another program switches the lamp.
+    for state in ("+caps", "-caps"):
+        vm.run(f"setleds -L {state} </dev/tty1")
+        t.quiet()
+        t.check(f"the screen follows the lamp: {state}", t.warns(f"4c{state}") == (state == "+caps"))
 
-    enter(t, PASSWORD)
+    enter(t, TYPED)
     pictures = []
     t.until("the desktop is started", lambda: "fake-desktop" in vm.run("ps -eo comm", check=False), 120)
     for i in range(60):
@@ -168,15 +198,18 @@ def main_path(t):
     t.shot("6-again")
     t.check("after logging out it is back and knows the person", vm.run("cat /var/lib/greetd/last-person") == "deniz")
 
-    # The same password on a Turkish keyboard: its i is where the American one has the apostrophe.
-    vm.press("tab")
-    vm.press("ret")
+    # The digits of the password from the number pad, while Num Lock is off as after every start.
+    lamps = vm.run("setleds -L </dev/tty1", check=False)
+    t.check("Num Lock is off", "NumLock off" in lamps, lamps.replace("\n", " "))
+    vm.write("g'zl'")
+    for digit in "123":
+        vm.press(f"kp_{digit}")
     t.quiet()
-    enter(t, PASSWORD.replace("i", "'"))
+    vm.press("ret")
     t.until("the desktop is started again", lambda: vm.run("cat /run/started/env", check=False).count("id=deniz"), 120)
     t.quiet()
-    t.shot("7-turkish-keyboard")
-    t.check("a password from a Turkish keyboard opens the desktop", "fake-desktop" in vm.run("ps -eo comm", check=False))
+    t.shot("7-number-pad")
+    t.check("a password with digits from the number pad opens the desktop", "fake-desktop" in vm.run("ps -eo comm", check=False))
     everything = t.log() + vm.run("cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\\0' ' '; true")
     found = [p for p in (PASSWORD, "yanlis") if p in everything]
     t.check("no password in a journal, an argument or an environment", not found, str(found))
@@ -187,10 +220,13 @@ def main_path(t):
 def never_locked_out(t):
     vm = t.vm
     old = t.screen()
+    vm.press("caps_lock")
+    t.quiet()
     vm.run(f"kill -SEGV {old}")
     t.shown()
-    t.shot("8-after-crash")
     t.check("after a crash it is there again", t.screen() not in ("", old))
+    t.check("and tells Caps Lock, which was on before it came", t.warns("8-after-crash"))
+    vm.press("caps_lock")
 
     vm.press("ctrl", "alt", "f2")
     t.until("tty2", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty2", 30)
@@ -315,7 +351,7 @@ def pack_tree(args, gpu, work):
     pack.text("etc/passwd", users + more)
     pack.text("etc/group", both(tree, "group") + "deniz:x:1000:\nzeynep:x:1001:\n")
     pack.text("etc/shadow", f"root:*:20000:0:99999:7:::\ngreetd:!:20000::::::\ndeniz:{hashed}:20000:0:99999:7:::\nzeynep:{hashed}:20000:0:99999:7:::\n", 0)
-    pack.text("etc/vconsole.conf", "KEYMAP=us\nXKBLAYOUT=us\n")
+    pack.text("etc/vconsole.conf", CONSOLE)
     pack.text("etc/locale.conf", "LANG=tr_TR.UTF-8\n")
     pack.text("var/home/deniz/.bash_profile", "export FROM_PROFILE=yes\n")
     pack.text("var/lib/greetd/.keep", "")
