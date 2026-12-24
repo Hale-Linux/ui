@@ -5,8 +5,8 @@
 //! program sees nothing and answers nothing, but it could keep the screen dark and a request secret. So it is
 //! ended, and the screen says which one it was.
 //!
-//! Two kinds are never ended: programs of root, and the window managers of the sessions that logind knows.
-//! logind has taken the monitors away from those already, and the whole desktop would go with them.
+//! Two kinds are never ended: programs of the system, and the window managers of the sessions that logind
+//! knows. logind has taken the monitors away from those already, and the whole desktop would go with them.
 
 use rustix::{
     fs::{AtFlags, CWD, FileType, StatxFlags, statx},
@@ -17,34 +17,49 @@ use std::{
     path::Path,
     process::{Command, Stdio},
     sync::{Mutex, PoisonError},
+    time::Duration,
 };
 
 /// Where logind writes down its sessions.
 const SESSIONS: &str = "/run/systemd/sessions";
 /// The window manager of Hale, for the case that logind or the message bus do not answer.
 const WINDOW_MANAGER: &str = "/usr/bin/kwin_wayland";
+/// How long to wait when the kernel does not tell who owns the monitors.
+const BLIND: Duration = Duration::from_millis(1500);
 
-static ENDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static ENDED: Mutex<Vec<(Process, String)>> = Mutex::new(Vec::new());
 
 /// The programs that were ended so far, by their place on the disk.
 pub fn ended() -> Vec<String> {
-    ENDED.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    let mut all: Vec<String> = Vec::new();
+    for (_, program) in ENDED.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        if !all.contains(program) {
+            all.push(program.clone());
+        }
+    }
+    all
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Process {
     pid: i32,
-    /// Whose it is; 0 as soon as anything about it is root's.
+    /// Whose it is; 0 stands for the system.
     uid: u32,
 }
 
 impl Process {
+    /// A program that runs, or nothing when it has ended.
     fn of(pid: i32) -> Option<Self> {
         let status = fs::read(format!("/proc/{pid}/status")).ok()?;
-        let ids = status.split(|b| *b == b'\n').find_map(|l| l.strip_prefix(b"Uid:"))?;
-        let ids = std::str::from_utf8(ids).ok()?.split_ascii_whitespace().map(|n| n.parse::<u32>().ok());
-        let ids = ids.collect::<Option<Vec<_>>>()?;
-        Some(Self { pid, uid: if ids.contains(&0) { 0 } else { *ids.get(1)? } })
+        let value =
+            |key: &[u8]| status.split(|b| *b == b'\n').find_map(|l| std::str::from_utf8(l.strip_prefix(key)?).ok());
+        if value(b"State:")?.trim_start().starts_with(['Z', 'X']) {
+            return None;
+        }
+        let ids =
+            value(b"Uid:")?.split_ascii_whitespace().map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>()?;
+        let group = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+        Some(Self { pid, uid: owner(&ids, &group)? })
     }
 
     /// The program it runs.
@@ -75,20 +90,35 @@ impl Process {
         if let Err(e) = pidfd_send_signal(&fd, Signal::KILL) {
             return eprintln!("it cannot be ended: {e}");
         }
-        let mut ended = ENDED.lock().unwrap_or_else(PoisonError::into_inner);
-        if !ended.contains(&program) {
-            ended.push(program);
-        }
+        ENDED.lock().unwrap_or_else(PoisonError::into_inner).push((self, program));
     }
 }
 
+/// Whose a program with these user numbers and in this control group is. Nobody becomes root by handing the
+/// display device to sudo: what runs in the session of a person belongs to that person.
+fn owner(ids: &[u32], group: &str) -> Option<u32> {
+    if !ids.contains(&0) {
+        return ids.get(1).copied();
+    }
+    let place =
+        group.lines().find_map(|l| l.split_once("::")?.1.strip_prefix("/user.slice/user-")?.split_once(".slice"));
+    Some(place.and_then(|(uid, _)| uid.parse().ok()).unwrap_or(0))
+}
+
 /// Ends whoever holds the monitors of this display device: [`Setup::evict`](hale_ui::kms::Setup::evict).
-pub fn end(card: &Path) {
-    let first = ended().is_empty();
-    let owners = if first { owners(card).and_then(alive) } else { None };
-    // When it is not clear who it is, or the owner is gone and somebody else goes on with what it opened:
-    // everybody who has the device open.
-    let guilty = owners.unwrap_or_else(|| everybody(card));
+pub fn end(card: &Path, waited: Duration) {
+    let before: Vec<_> = ENDED.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|e| e.0).collect();
+    if before.iter().any(|p| Process::of(p.pid) == Some(*p)) {
+        return; // It takes a moment to end.
+    }
+    let guilty = match table(card) {
+        // When it is not clear who it is, or the owner is gone and somebody else goes on with what it opened:
+        // everybody who has the device open.
+        Some(table) => parse(&table).and_then(alive).unwrap_or_else(|| everybody(card)),
+        // It may still be logind, which takes the monitors away from the desktop just now.
+        None if waited < BLIND => return,
+        None => everybody(card),
+    };
     let guilty: Vec<_> = guilty.into_iter().filter(|p| p.uid != 0).collect();
     if guilty.is_empty() {
         return;
@@ -98,15 +128,15 @@ pub fn end(card: &Path) {
     guilty.into_iter().filter(|p| !spared(p)).for_each(Process::end);
 }
 
-/// The owner of the monitors as the kernel tells it: number and account.
-fn owners(card: &Path) -> Option<Vec<Process>> {
+/// Who has the device open and who owns the monitors, as the kernel tells it.
+fn table(card: &Path) -> Option<Vec<u8>> {
     let number = card.file_name()?.to_str()?.strip_prefix("card")?.parse::<u32>().ok()?;
-    parse(&fs::read(format!("/sys/kernel/debug/dri/{number}/clients")).ok()?)
+    fs::read(format!("/sys/kernel/debug/dri/{number}/clients")).ok()
 }
 
 /// Those of them that still run, or nothing when one of them does not.
 fn alive(owners: Vec<Process>) -> Option<Vec<Process>> {
-    owners.into_iter().map(|o| Process::of(o.pid).filter(|p| p.uid == o.uid || p.uid == 0)).collect()
+    owners.into_iter().map(|o| Process::of(o.pid).filter(|p| p.uid == o.uid || o.uid == 0)).collect()
 }
 
 /// Reads the kernel's table of those who have the device open. Its first column is a name that programs give
@@ -238,5 +268,26 @@ mod tests {
         assert!(myself.has_open((null.stx_rdev_major, null.stx_rdev_minor)));
         assert!(!myself.has_open((226, 200)));
         assert!(Process::of(i32::MAX).is_none());
+
+        // One that has ended keeps its number until somebody asks how it went, but nothing else.
+        let mut child = Command::new("true").spawn().unwrap();
+        let pid = child.id() as i32;
+        while Process::of(pid).is_some() {
+            std::thread::yield_now();
+        }
+        assert!(Path::new(&format!("/proc/{pid}")).exists());
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn nobody_becomes_the_system_by_using_sudo() {
+        let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-odd.scope\n";
+        assert_eq!(owner(&[1000; 4], app), Some(1000));
+        assert_eq!(owner(&[1000, 0, 0, 0], app), Some(1000));
+        assert_eq!(owner(&[0; 4], app), Some(1000));
+        assert_eq!(owner(&[1000; 4], "0::/system.slice/odd.service\n"), Some(1000));
+        assert_eq!(owner(&[0; 4], "0::/system.slice/user.slice/user-1000.slice\n"), Some(0));
+        assert_eq!(owner(&[0; 4], "0::/user.slice/user-0.slice/session-1.scope\n"), Some(0));
+        assert_eq!(owner(&[0; 4], ""), Some(0));
     }
 }

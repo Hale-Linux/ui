@@ -19,7 +19,7 @@ const LET_GO: Duration = Duration::from_millis(300);
 /// … how often it is looked for after that, …
 const LOOK: Duration = Duration::from_millis(150);
 /// … and when it is given up.
-const GIVE_UP: Duration = Duration::from_secs(2);
+const GIVE_UP: Duration = Duration::from_secs(4);
 
 /// The monitors and the terminal. Dropping it gives them back without a flash of text in between.
 pub(super) struct Display {
@@ -29,7 +29,7 @@ pub(super) struct Display {
     pub cards: Vec<Card>,
     pub vt: Option<Vt>,
     /// Deals with a program that keeps the monitors, see [`Setup::evict`](super::Setup::evict).
-    pub evict: Option<fn(&Path)>,
+    pub evict: Option<fn(&Path, Duration)>,
     // Last, because the kernel asks by signal whether the terminal may be switched.
     signals: Option<sys::Signals>,
 }
@@ -90,10 +90,11 @@ impl Display {
             let waited = start.elapsed();
             let Some(evict) = self.evict.filter(|_| is_held(&e) && waited < GIVE_UP) else { return Err(e) };
             if waited >= next {
-                evict(card.path());
+                evict(card.path(), waited);
                 next = waited + LOOK;
             }
-            sleep(Duration::from_millis(10));
+            // Somebody else may be waiting for the moment in which the program that was ended lets go.
+            sleep(Duration::from_millis(if waited < LET_GO { 10 } else { 1 }));
         }
     }
 

@@ -67,11 +67,12 @@ pub struct Setup {
     /// outlives a program that is killed, so only a program that is watched over may ask for it: see
     /// [`allow_switching`].
     pub stay_in_front: bool,
-    /// Called with the path of a display device when another program still holds its monitors 300 ms after
-    /// the terminal is ours, and then again and again for two seconds: whoever may open the device can take
-    /// them in the moment between two terminals. This is the place to end that program. When it does not
-    /// help, [`run`] returns the error at once. `None`: only wait, for as long as `patience`.
-    pub evict: Option<fn(&Path)>,
+    /// Called with the path of a display device, and the time it has been waited for, when another program
+    /// still holds its monitors 300 ms after the terminal is ours, and then again and again for four seconds:
+    /// whoever may open the device can take them in the moment between two terminals. This is the place to end
+    /// that program. When it does not help, [`run`] returns the error at once. `None`: only wait, for as long
+    /// as `patience`.
+    pub evict: Option<fn(&Path, Duration)>,
     /// How long to wait for a display, for instance while its driver is still loading. `None`: for ever.
     pub patience: Option<Duration>,
     /// Switch the monitors off after so long without a touch. The next key only switches them on.

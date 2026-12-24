@@ -54,20 +54,25 @@ def switching(t, request):
     t.heard()
 
 
-def monitors(t, request, rounds=20):
-    """A program of the person takes the monitors in the moment in which they belong to nobody."""
+def monitors(t, request, rounds=20, blind=4):
+    """A program of the person takes the monitors in the moment in which they belong to nobody. In the last
+    rounds the kernel does not tell who it is."""
     vm = t.vm
-    print("        " + vm.run("head -3 /sys/kernel/debug/dri/0/clients", check=False).replace("\n", "\n        "))
+    print("        " + vm.run("head -3 /sys/kernel/debug/dri/0/clients", check=False).replace("\n", "\n        "), flush=True)
     vm.run(f"chmod 666 {CARD}")
     t.offer(request("dark", "hold", "Ekran karanlık kalmaz"))
     seen = ended = back = 0
     for i in range(rounds):
+        if i == rounds - blind:
+            old = t.keeper()
+            vm.run("umount /sys/kernel/debug; systemctl restart hale-approve", 60)
+            t.watches(old)
         # Every fourth time the owner hands the monitors on to a child and ends.
         background(vm, f"rival {'pass' if i % 4 == 3 else 'hold'} {CARD} 1000")
         t.until("the program waits", lambda: vm.run("cat /run/background", check=False).startswith("waits"))
         vm.press(*CHORD)
         seen += t.opened(60)
-        if i in (0, 3):
+        if i in (0, rounds - 1):
             t.shot(f"11-rival-{i}")
         ended += "owns the monitors" in vm.run("cat /run/background") and not vm.run("pidof rival", check=False)
         # Esc would refuse the request; this one is needed again.
@@ -75,13 +80,24 @@ def monitors(t, request, rounds=20):
         back += t.closed(60)
     t.check("no program keeps the monitors", seen == ended == back == rounds, f"{seen} seen, {ended} ended, {back} times back, of {rounds}")
     log = vm.run("journalctl -b -u hale-approve -o cat | grep 'keeps the monitors' | sort | uniq -c", check=False)
-    print("        " + log.replace("\n", "\n        "))
+    print("        " + log.replace("\n", "\n        "), flush=True)
 
-    # One of root is never ended. Then the screen gives up, and nothing is approved.
+    t.check("and the table of the kernel was not needed", not vm.run("ls /sys/kernel/debug", check=False))
+
+    # Handing them to a program that runs as root does not help, as long as it runs in the person's session.
+    group = "/sys/fs/cgroup/user.slice/user-1000.slice/test"
+    background(vm, f"bash -c 'mkdir -p {group}; echo $$ > {group}/cgroup.procs; exec rival hold {CARD} 0'")
+    t.until("the program waits", lambda: vm.run("cat /run/background", check=False).startswith("waits"))
+    vm.press(*CHORD)
+    t.check("nor one that sudo has started", t.opened(60) and not vm.run("pidof rival", check=False))
+    vm.run(f"kill -TERM {t.screen()}")
+    t.closed(60)
+
+    # One of the system is never ended. Then the screen gives up, and nothing is approved.
     background(vm, f"rival hold {CARD} 0")
     vm.press(*CHORD)
     t.until("it gives up", lambda: "cannot be shown" in vm.run("journalctl -b -u hale-approve -o cat", check=False), 60)
-    t.check("a program of root is left alone, and the desktop comes back", t.closed(60) and bool(vm.run("pidof rival", check=False)))
+    t.check("a program of the system is left alone, and the desktop comes back", t.closed(60) and bool(vm.run("pidof rival", check=False)))
     vm.run("kill $(pidof rival)")
     t.check("nothing was approved", t.heard() == [])
     free(t, "after it gave up")
