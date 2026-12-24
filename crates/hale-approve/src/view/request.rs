@@ -1,0 +1,139 @@
+//! The left side: what is asked, in words.
+
+use super::read_id;
+use crate::{
+    flow::{Flow, Msg, Outside, Page, Step},
+    plain,
+    wire::{Pending, Row},
+};
+use hale_ui::{Text, prelude::*};
+
+/// Sizes of a title, from the largest down.
+const TITLES: [f32; 5] = [62.0, 44.0, 32.0, 26.0, 22.0];
+
+/// What it is about, with a title of this size.
+pub(super) fn left<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -> Node<Msg> {
+    if !env.keyboard {
+        return headline(
+            t("Klavye bulunamadı", "No keyboard found"),
+            t(
+                "Burada yalnızca bilgisayara bağlı bir klavye onay verebilir. Bluetooth klavyeler sayılmaz, çünkü tuşları programlardan geçer. Klavye takılmazsa birazdan masaüstüne dönülür.",
+                "Only a keyboard connected to the computer can approve anything here. Bluetooth keyboards do not count, because their keys pass through programs. Without a keyboard the desktop comes back in a moment.",
+            ),
+            size,
+        );
+    }
+    match (flow.page(), &flow.last) {
+        (Page::Asking(a), _) => {
+            let typing = matches!(a.step, Step::Password { .. });
+            request(flow, env, &a.item, a.changed, !typing, size)
+        }
+        (Page::Sent { .. } | Page::Said { .. }, Some(item)) => request(flow, env, item, false, false, size),
+        (Page::Said { title, text, .. }, None) => headline(title.clone(), text.clone(), size),
+        (Page::Nothing, _) => headline(
+            t("Bekleyen bir onay yok", "Nothing is waiting for you"),
+            t(
+                "Bir değişiklik onayını istediğinde burada görürsün. Bu ekranı istediğin zaman Ctrl + Alt + Shift + Esc ile açabilirsin.",
+                "When a change needs your approval you will see it here. Ctrl + Alt + Shift + Esc opens this screen at any time.",
+            ),
+            size,
+        ),
+        (Page::Opening(true), _) => headline(
+            t("Sisteme bağlanıyor", "Connecting to the system"),
+            t("Bu birkaç saniye sürebilir.", "This can take a few seconds."),
+            size,
+        ),
+        _ => space(),
+    }
+}
+
+fn headline(title: Words, detail: Words, size: f32) -> Node<Msg> {
+    let below = if size > 32.0 { 18.0 } else { 16.0 };
+    col![heading(title).size(size), text(detail).size(below).max_width(620.0)].gap(size * 0.4)
+}
+
+fn request<O: Outside>(flow: &Flow<O>, env: &Env, item: &Pending, changed: bool, first: bool, size: f32) -> Node<Msg> {
+    let title = both(&item.title);
+    // Long titles get smaller letters before anything is cut.
+    let letters = title.get(env.lang).chars().count();
+    let step = TITLES.iter().position(|v| *v <= size).unwrap_or(0);
+    let step = step + usize::from(letters > 48) + usize::from(letters > 96);
+    let title = heading(title).size(TITLES[step.min(4)]).lines(4);
+
+    let mut lines: Vec<Node<Msg>> = item.rows.iter().map(|r| detail(env, r)).collect();
+    lines.push(asked(flow, env, item));
+    let undo = match (both(&item.undo.text), item.undo.possible) {
+        (words, _) if !words.is_empty() => words,
+        (_, true) => t("Evet.", "Yes."),
+        (_, false) => t("Hayır.", "No."),
+    };
+    lines.push(line(env, t("Geri alınır mı", "Can it be undone"), [value(env, undo).into()]));
+    let mut table = scroll(read_id(item), column(lines).width(FILL).pad_each(0.0, 0.0, 14.0, 0.0));
+    if first {
+        table = table.autofocus();
+    }
+    col![intro(item, changed), space().height(4.0), title, space().height(size * 0.45), table]
+}
+
+fn intro(item: &Pending, changed: bool) -> Node<Msg> {
+    if changed {
+        let words = t("İstek az önce değişti. Yeniden oku.", "The request has just changed. Read it again.");
+        return row![hale_ui::icon(Icon::Restart, 20.0, 1.8, Ink::Text), text(words).strong()].gap(8.0);
+    }
+    let who = plain::words(&item.asked.who);
+    text(if who.is_empty() {
+        t("Bir değişiklik onayını istiyor.", "A change needs your approval.")
+    } else {
+        t(format!("{who} onayını istiyor."), format!("{who} asks for your approval."))
+    })
+    .into()
+}
+
+/// Words from outside, with nothing hidden in them.
+pub(super) fn both(words: &Words) -> Words {
+    t(plain::words(&words.tr), plain::words(&words.en))
+}
+
+fn value(env: &Env, words: Words) -> Text {
+    text(words).size(env.pick(16.0, 18.0))
+}
+
+/// One line of the table: what it is about, and the words.
+fn line(env: &Env, label: Words, content: impl IntoIterator<Item = Node<Msg>>) -> Node<Msg> {
+    let (size, wide) = if env.width < 900.0 { (15.0, 116.0) } else { (env.pick(16.0, 18.0), env.pick(148.0, 168.0)) };
+    let label = text(label).size(size).strong().width(wide).pad_each(0.0, 0.0, 12.0, 0.0);
+    let by = env.pick(11.0, 17.0);
+    let both = row([label, column(content).gap(8.0).width(FILL)]).items(Align::Start);
+    col![rule(), both.width(FILL).pad_each(0.0, by, 0.0, by)].width(FILL)
+}
+
+fn detail(env: &Env, r: &Row) -> Node<Msg> {
+    let mut content = Vec::new();
+    if !r.text.is_empty() {
+        content.push(value(env, both(&r.text)).into());
+    }
+    if let Some(code) = r.code.as_deref().filter(|c| !c.is_empty()) {
+        let code = text(plain::code(code)).mono().size(env.pick(14.0, 16.0)).width(FILL);
+        let bar = space().width(3.0).height(FILL).back(Ink::Text);
+        content.push(stack([bar, code.pad_each(16.0, 0.0, 0.0, 0.0)]).width(FILL));
+    }
+    line(env, both(&r.label), content)
+}
+
+fn asked<O: Outside>(flow: &Flow<O>, env: &Env, item: &Pending) -> Node<Msg> {
+    let (hour, minute) = flow.outside.clock(item.created);
+    let (who, quote) = (plain::words(&item.asked.who), plain::words(&item.asked.quote));
+    let memo = who == "Memo";
+    let who = if who.is_empty() { t("Bir program", "A program") } else { who.into() };
+    let time = t(format!(", saat {hour:02}:{minute:02}"), format!(", at {hour:02}:{minute:02}"));
+    let mut words = value(env, who).strong().span(time, Some(Face::Text), None);
+    if !quote.is_empty() {
+        let before = if memo {
+            t(". Ona şunu yazmıştın: ", ". You had written to it: ")
+        } else {
+            t(". Gerekçesi: ", ". Its reason: ")
+        };
+        words = words.span(before, Some(Face::Text), None).span(format!("“{quote}”"), Some(Face::Text), None);
+    }
+    line(env, t("Kim istedi", "Who asked"), [words.into()])
+}

@@ -6,9 +6,29 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+default-run = "hale-approve"
+
+[lib]
+name = "hale_approve"
+
+[[bin]]
+name = "hale-approve"
+path = "src/main.rs"
+
+[[bin]]
+name = "hale-approve-screen"
+path = "src/bin/screen.rs"
 
 [dependencies]
 hale-ui = { workspace = true, features = ["kms"] }
+libc = "0.2.192"
+rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+hale-ui = { workspace = true, features = ["headless"] }
 
 [lints]
 workspace = true

@@ -168,6 +168,11 @@ name = "hale-approve"
 version = "0.1.0"
 dependencies = [
  "hale-ui",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "zeroize",
 ]
 
 [[package]]
