@@ -8,6 +8,7 @@
 //! Monitors do not go dark on the way: the picture from before stays until the first page is drawn, and
 //! the last page stays until the next program draws.
 
+mod access;
 mod card;
 mod display;
 pub mod evdev;
@@ -19,6 +20,8 @@ mod output;
 #[cfg_attr(not(feature = "pointer"), allow(dead_code))]
 mod pointer;
 mod seat;
+#[cfg(feature = "seat")]
+mod session;
 mod sys;
 mod uevent;
 mod vt;
@@ -39,6 +42,11 @@ pub enum Terminal {
     Number(u16),
     /// None at all: early in the boot, or on a system without them.
     None,
+    /// The one of the login session this program belongs to. The seat manager (systemd-logind) opens
+    /// the display, the keyboards and the mice for it, so the program needs no rights of its own: this
+    /// is the way for a login screen.
+    #[cfg(feature = "seat")]
+    Session,
 }
 
 /// How a program takes the display.
@@ -98,7 +106,8 @@ pub const LEFT: i32 = 144;
 
 /// Shows a program on the display until it quits, and returns its exit code.
 ///
-/// Needs to run as root: it opens the display, the keyboards and a terminal.
+/// Needs to run as root: it opens the display, the keyboards and a terminal. With
+/// `Terminal::Session` the seat manager does that instead.
 pub fn run<A: App>(app: A, options: Options, setup: Setup) -> io::Result<i32> {
     seat::Seat::open(app, options, setup)?.run().map(|(code, _)| code)
 }
@@ -114,4 +123,11 @@ pub fn run_and_stay<A: App>(app: A, options: Options, setup: Setup) -> io::Resul
 }
 
 /// Keeps a picture on the monitors after its program ended.
-pub struct Stay(#[allow(dead_code)] display::Picture);
+pub struct Stay(display::Picture);
+
+impl Stay {
+    /// Whether another program has drawn over the picture on every monitor.
+    pub fn is_gone(&self) -> bool {
+        self.0.is_gone()
+    }
+}

@@ -2,6 +2,7 @@
 
 use super::{
     LEFT, STOPPED, Setup, Terminal,
+    access::Access,
     card::Card,
     display::Display,
     evdev,
@@ -59,15 +60,29 @@ impl<A: App> Seat<A> {
     pub fn open(app: A, options: Options, setup: Setup) -> io::Result<Self> {
         let signals = sys::Signals::catch()?;
         let uevents = Uevents::listen().ok();
-        let mut keyboards = Keyboards::new(&setup.layout, &setup.variant)
+        let access = Access::default();
+        #[cfg(feature = "seat")]
+        let access = match setup.terminal {
+            Terminal::Session => {
+                let session = super::session::Session::open()?;
+                session.wait(setup.patience, || signals.take() & sys::END != 0)?;
+                Access { session: Some(session.into()) }
+            }
+            _ => access,
+        };
+        let mut keyboards = Keyboards::new(access.clone(), &setup.layout, &setup.variant)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the keyboard layouts of xkb are missing"))?;
         (keyboards.grab, keyboards.physical_only) = (setup.grab, setup.physical_only);
         let vt = match setup.terminal {
             Terminal::New => Some(Vt::take(None)?),
             Terminal::Number(n) => Some(Vt::take(Some(n))?),
             Terminal::None => None,
+            #[cfg(feature = "seat")]
+            Terminal::Session => None,
         };
-        let mut display = Display::new(vt, signals);
+        #[cfg(feature = "pointer")]
+        let mice = setup.pointer.then(|| super::mice::Mice::new(access.clone()));
+        let mut display = Display::new(vt, access, signals);
         let start = Instant::now();
         while let Err(e) = display.light(setup.keep_mode, setup.scale, false) {
             if display.signals().take() & sys::END != 0 {
@@ -82,7 +97,7 @@ impl<A: App> Seat<A> {
             engine: Engine::new(app, options),
             keyboards,
             #[cfg(feature = "pointer")]
-            mice: setup.pointer.then(super::mice::Mice::new),
+            mice,
             pointer: Pointer::new(setup.pointer),
             display,
             uevents,
@@ -230,6 +245,8 @@ impl<A: App> Seat<A> {
             PollFd::from_borrowed_fd(self.engine.bell(), PollFlags::IN),
             PollFd::new(self.display.signals().bell(), PollFlags::IN),
         ];
+        fds.extend(self.display.bell().map(|b| PollFd::from_borrowed_fd(b, PollFlags::IN)));
+        let devices = fds.len();
         fds.extend(self.uevents.iter().map(|u| PollFd::from_borrowed_fd(u.as_fd(), PollFlags::IN)));
         let cards = fds.len();
         fds.extend(self.display.cards.iter().map(|c| PollFd::from_borrowed_fd(c.as_fd(), PollFlags::IN)));
@@ -241,7 +258,7 @@ impl<A: App> Seat<A> {
         let ready: Vec<bool> = fds.iter().map(|f| !f.revents().is_empty()).collect();
         drop(fds);
 
-        if ready[2..cards].contains(&true) {
+        if ready[devices..cards].contains(&true) {
             self.plugged();
         }
         for (i, card) in self.display.cards.iter().enumerate().filter(|c| ready[cards + c.0]) {
@@ -312,8 +329,8 @@ impl<A: App> Seat<A> {
             events.retain(|e| !matches!(e, Event::Key(k) if k.press != Press::Up) && !matches!(e, Event::Button(true)));
         }
         self.tell(events);
-        if let (Some(Wish::Terminal(n)), true, Some(vt)) = (wishes.first(), self.setup.switch_keys, &self.display.vt) {
-            vt.go_to(*n);
+        if let (Some(Wish::Terminal(n)), true) = (wishes.first(), self.setup.switch_keys) {
+            self.display.go_to(*n);
         }
     }
 
@@ -343,13 +360,11 @@ impl<A: App> Seat<A> {
 
     /// Looks at the monitors again and only touches them when something is different.
     fn relight(&mut self) {
-        if self.state == State::Away
-            && self.display.vt.as_ref().is_some_and(|v| super::active_terminal() != Some(v.number()))
-        {
+        if self.state == State::Away && !self.display.is_in_front() {
             return;
         }
         if self.state != State::Away {
-            let now: Vec<_> = Card::all();
+            let now: Vec<_> = Card::all(&self.display.access);
             let same = now.len() == self.display.cards.len()
                 && now.iter().zip(&self.display.cards).enumerate().all(|(i, (new, old))| {
                     let have =
@@ -384,7 +399,7 @@ impl<A: App> Seat<A> {
 
     /// The terminal and the service manager speak in signals.
     fn signals(&mut self) -> io::Result<Option<i32>> {
-        let got = self.display.signals().take();
+        let got = self.display.news();
         if got & sys::END != 0 {
             return Ok(Some(STOPPED));
         }
@@ -400,9 +415,7 @@ impl<A: App> Seat<A> {
             self.display.cards.iter().for_each(Card::leave);
             self.state = State::Away;
             self.engine.clear_screens();
-            if let Some(vt) = &self.display.vt {
-                vt.allow_leave();
-            }
+            self.display.allow_leave();
             if self.setup.end_when_left {
                 return Ok(Some(LEFT));
             }

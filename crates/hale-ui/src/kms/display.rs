@@ -1,10 +1,11 @@
 //! The monitors and the terminal they belong to.
 
-use super::{card, card::Card, output::Output, sys, vt::Vt};
+use super::{access::Access, card, card::Card, output::Output, sys, vt::Vt};
 use rustix::io::write;
 use std::{
     io,
     mem::take,
+    os::fd::BorrowedFd,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -19,6 +20,8 @@ pub(super) struct Display {
     pub on: Vec<usize>,
     pub cards: Vec<Card>,
     pub vt: Option<Vt>,
+    /// How devices are opened.
+    pub access: Access,
     // Last, because the kernel asks by signal whether the terminal may be switched.
     signals: Option<sys::Signals>,
 }
@@ -35,17 +38,71 @@ pub(super) struct Picture {
 }
 
 impl Display {
-    pub fn new(vt: Option<Vt>, signals: sys::Signals) -> Self {
-        Self { outputs: Vec::new(), on: Vec::new(), cards: Vec::new(), vt, signals: Some(signals) }
+    pub fn new(vt: Option<Vt>, access: Access, signals: sys::Signals) -> Self {
+        Self { outputs: Vec::new(), on: Vec::new(), cards: Vec::new(), vt, access, signals: Some(signals) }
     }
 
     pub fn signals(&self) -> &sys::Signals {
         self.signals.as_ref().expect("they are only taken at the very end")
     }
 
+    /// What happened to the display since the last call: [`sys::RELEASE`], [`sys::ACQUIRE`], [`sys::END`].
+    pub fn news(&self) -> u8 {
+        let got = self.signals().take();
+        #[cfg(feature = "seat")]
+        if let Some(session) = &self.access.session {
+            let (left, came) = session.news();
+            return got | if left { sys::RELEASE } else { 0 } | if came { sys::ACQUIRE } else { 0 };
+        }
+        got
+    }
+
+    /// What to wait on besides the signals.
+    pub fn bell(&self) -> Option<BorrowedFd<'_>> {
+        #[cfg(feature = "seat")]
+        return self.access.session.as_ref().and_then(|s| s.bell());
+        #[cfg(not(feature = "seat"))]
+        None
+    }
+
+    /// Whether our terminal is the one in front, or there is none.
+    pub fn is_in_front(&self) -> bool {
+        #[cfg(feature = "seat")]
+        if let Some(session) = &self.access.session {
+            return session.is_active();
+        }
+        self.vt.as_ref().is_none_or(|v| super::active_terminal() == Some(v.number()))
+    }
+
+    /// Brings another terminal to the front.
+    pub fn go_to(&self, terminal: u16) {
+        #[cfg(feature = "seat")]
+        if let Some(session) = &self.access.session {
+            session.go_to(terminal);
+        }
+        if let Some(vt) = &self.vt {
+            vt.go_to(terminal);
+        }
+    }
+
+    /// We have let go of everything: somebody else may have the display.
+    pub fn allow_leave(&self) {
+        #[cfg(feature = "seat")]
+        if let Some(session) = &self.access.session {
+            session.allow_leave();
+        }
+        if let Some(vt) = &self.vt {
+            vt.allow_leave();
+        }
+    }
+
     /// Leaves the picture where it is and everything else to the next program.
     pub fn linger(mut self) -> Picture {
         self.cards.iter().for_each(Card::leave);
+        #[cfg(feature = "seat")]
+        if let Some(session) = &self.access.session {
+            session.close();
+        }
         let mut signals = self.signals.take().expect("this is the very end");
         signals.only_terminal();
         let mut vt = self.vt.take();
@@ -73,7 +130,7 @@ impl Display {
     /// when the first picture is ready.
     pub fn light(&mut self, keep: bool, forced: Option<f32>, at_once: bool) -> io::Result<()> {
         self.free();
-        self.cards = Card::all();
+        self.cards = Card::all(&self.access);
         let mut last = io::Error::from(io::ErrorKind::NotFound);
         for (i, card) in self.cards.iter().enumerate() {
             if let Err(e) = card.take() {
@@ -97,6 +154,13 @@ impl Display {
             }
         }
         if self.outputs.is_empty() { Err(last) } else { Ok(()) }
+    }
+}
+
+impl Picture {
+    /// Whether every monitor shows something else by now.
+    pub fn is_gone(&self) -> bool {
+        self.outputs.iter().zip(&self.on).all(|(o, card)| o.is_taken_over(&self.cards[*card]))
     }
 }
 

@@ -1,6 +1,9 @@
 //! Keyboards: from the kernel's key numbers to text, with the layout a person chose.
 
-use super::evdev::{Device, Input, KeySet, key, led};
+use super::{
+    access::Access,
+    evdev::{Device, Input, KeySet, key, led},
+};
 use crate::{
     input::{Event, Key, Mods, Press},
     keysym::{code, short, typed},
@@ -18,6 +21,7 @@ struct Board {
 
 /// All keyboards together: a letter on one and shift on another work as one would expect.
 pub(super) struct Keyboards {
+    access: Access,
     context: xkb::Context,
     state: State,
     names: Vec<String>,
@@ -56,7 +60,7 @@ fn names(layout: &str, variant: &str) -> Vec<String> {
 
 impl Keyboards {
     /// Without any device yet. An unknown layout becomes the American one.
-    pub fn new(layout: &str, variant: &str) -> Option<Self> {
+    pub fn new(access: Access, layout: &str, variant: &str) -> Option<Self> {
         let mut context = xkb::Context::new(xkb::CONTEXT_NO_ENVIRONMENT_NAMES);
         context.set_log_level(xkb::LogLevel::Critical);
         let (map, names) = match keymap(&context, layout, variant) {
@@ -71,6 +75,7 @@ impl Keyboards {
             compose: None,
             no_compose: false,
             boards: Vec::new(),
+            access,
             stale: KeySet::default(),
             physical_only: false,
             grab: false,
@@ -114,7 +119,7 @@ impl Keyboards {
         if self.boards.iter().any(|b| b.device.path() == path) {
             return true;
         }
-        let Ok(device) = Device::open(path) else { return false };
+        let Ok(device) = Device::through(&self.access, path) else { return false };
         if !device.is_keyboard() || (self.physical_only && !device.is_physical()) {
             return false;
         }

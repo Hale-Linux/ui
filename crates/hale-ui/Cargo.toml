@@ -13,6 +13,8 @@ default = ["kms", "pointer", "wayland", "headless"]
 headless = ["dep:png"]
 # DRM/KMS with keyboards from evdev
 kms = ["dep:drm", "dep:libc", "dep:xkbcommon"]
+# devices from the seat manager instead of as root: kms::Terminal::Session, through libseat
+seat = ["kms"]
 # mouse and touchpad on the kms back end, through libinput
 pointer = ["kms", "dep:input"]
 # xdg-toplevel and layer-shell windows

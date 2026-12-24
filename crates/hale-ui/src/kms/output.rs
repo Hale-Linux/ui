@@ -86,6 +86,12 @@ impl Output {
         Ok(())
     }
 
+    /// Whether another program shows its own picture on the monitor now.
+    pub fn is_taken_over(&self, card: &Card) -> bool {
+        let ours: Vec<_> = self.buffers.iter().map(|b| b.fb).collect();
+        card.is_taken_over(&self.plan, &ours)
+    }
+
     /// Whether the monitor still has to take over the last picture.
     pub fn is_waiting(&self) -> bool {
         // A lost answer must not freeze the screen.
