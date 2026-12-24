@@ -107,6 +107,13 @@ class Test:
     def state(self, unit):
         return self.vm.run(f"systemctl is-active {unit}; true")
 
+    def told(self, *words):
+        """Which of these words can be read in the journal, or where the argument or environment of a program has one."""
+        found = [w for w in words if w in self.log()]
+        # Searched over there: all of it is too much for the line to the machine. By a file, or grep would find itself.
+        self.vm.run(f"printf '%s\\n' {' '.join(words)} >/run/words")
+        return found + self.vm.run("grep -alFf /run/words /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null; rm /run/words").split()
+
     def lawful(self):
         """What SELinux had against the login screen."""
         denied = [l for l in self.vm.run("journalctl -b -k -o cat --no-pager", 60).splitlines() if "avc:  denied" in l]
@@ -221,10 +228,7 @@ def main_path(t):
     t.quiet()
     t.shot("7-number-pad")
     t.check("a password with digits from the number pad opens the desktop", "fake-desktop" in vm.run("ps -eo comm", check=False))
-    found = [p for p in (PASSWORD, "yanlis") if p in t.log()]
-    # Searched over there: all of it is too much for the line to the machine. The words go in by a file, or grep finds itself.
-    vm.run(f"printf '%s\\n' {PASSWORD} yanlis >/run/words")
-    found += vm.run("grep -alFf /run/words /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null; rm /run/words").split()
+    found = t.told(PASSWORD, "yanlis")
     t.check("no password in a journal, an argument or an environment", not found, str(found))
     vm.run("kill $(pidof fake-desktop)")
     t.shown()

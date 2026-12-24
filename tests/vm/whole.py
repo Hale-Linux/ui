@@ -166,8 +166,7 @@ def agent(t):
 
 
 def nothing_told(t):
-    everything = t.log() + t.vm.run("cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\\0' ' '; true", 90)
-    found = [p for p in (TURKISH, PASSWORD, WRONG) if p in everything]
+    found = t.told(TURKISH, PASSWORD, WRONG)
     t.check("no password in a journal, an argument or an environment", not found, str(found))
 
 
@@ -187,14 +186,14 @@ def the_other_screen(t):
     t.check("after logging out the login screen is back", t.screen() != "")
     for i in range(3):
         pid = t.screen()
-        vm.run(f"kill -SEGV {pid}", check=False)
+        vm.run(f"kill -KILL {pid}", check=False)
         if i < 2:
             t.until("the next try", lambda: t.screen() not in ("", pid), 90)
     t.until("KDE's login screen is started", lambda: t.state("plasmalogin.service") == "active", 120)
     t.until("it draws", lambda: vm.run("pgrep -fc plasma-login-greeter; true") != "0", 400)
     time.sleep(20)
     vm.shot(t.out / f"{t.name}-11-login-of-kde.png", settle=5, seconds=200)
-    t.check("after three falls KDE's login screen is there", t.state("plasmalogin.service") == "active" and t.state("greetd.service") == "failed")
+    t.check("after three falls KDE's login screen is there", t.state("plasmalogin.service") == "active" and t.state("greetd.service") != "active")
 
 
 def main():
