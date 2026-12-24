@@ -8,10 +8,10 @@ use crate::{
     wire::Style,
 };
 use hale_ui::{
-    Align, Env, FILL, Icon, Ink, Justify, Node, Picture, Place as _, RingState, Words, action, caps_lock, col, column,
-    fade, field, heading, icon, link, night_sky, password, picture, pressable, ring, row, scroll, space, stack, t,
-    text,
-    tokens::{LINE_FOCUS, LINE_HAIRLINE, MOTION_NORMAL, MOTION_QUICK, MOTION_SLOW, RADIUS},
+    Align, Env, FILL, Icon, Ink, Justify, Mood, Node, Picture, Place as _, RingState, Words, action, caps_lock, col,
+    column, fade, field, heading, icon, link, night_sky, password, picture, pressable, ring, row, scroll, space, stack,
+    t, text,
+    tokens::{LINE_FOCUS, LINE_HAIRLINE, MOTION_NORMAL, MOTION_QUICK, MOTION_SLOW, Palette, RADIUS},
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -49,7 +49,13 @@ pub(crate) fn view(s: &Screen, env: &Env) -> Node<Msg> {
     // 0 is the picture of the boot screen, 1 the login.
     let way = env.ease("way", 0.0, if there { 1.0 } else { 0.0 }, MOTION_SLOW);
     let words = ((way - 0.55) / 0.45).clamp(0.0, 1.0);
-    let place = Place::boot(env.width, env.height, env.scale).towards(Place::login(env.width, env.height), way);
+    // The desktop starts with the sign of Hale; everything else begins and ends as the boot screen does.
+    let sign = if let Scene::Opening(mood) = s.scene { Some(mood.palette()) } else { None };
+    let still = match sign {
+        Some(_) => Place::sign(env.width, env.height),
+        None => Place::boot(env.width, env.height, env.scale),
+    };
+    let place = still.towards(Place::login(env.width, env.height), way);
     let skies = s.pictures.of(env);
 
     let mut layers = Vec::new();
@@ -57,9 +63,16 @@ pub(crate) fn view(s: &Screen, env: &Env) -> Node<Msg> {
         layers.push(picture(&skies.night));
     }
     if way < 1.0 {
-        layers.push(picture(&skies.boot).opacity(1.0 - way));
+        let behind = match sign {
+            Some(palette) => space().fill().back(Ink::Raw(palette.sky)),
+            None => picture(&skies.boot),
+        };
+        layers.push(behind.opacity(1.0 - way));
     }
-    layers.push(line(s, env, &place));
+    layers.push(match sign {
+        Some(palette) => sign_of_hale(env, &place, palette, 1.0 - way),
+        None => line(s, env, &place),
+    });
     layers.extend(face(s, env, &place, words));
     if words > 0.0 {
         let page = stack([time(s, env), below(s, env, &place), on_the_line(s, env, &place), foot(s, env)]);
@@ -84,6 +97,18 @@ fn line(s: &Screen, env: &Env, place: &Place) -> Node<Msg> {
         at(left, top, fade(place.stops(env.palette().text)).width(long).height(thick)),
         at(x, y, ring(state).size(size).stroke(weight)),
     ])
+}
+
+/// The ring and its line on their way to the sign: `t` is 1 when they have become it. From there on the
+/// start screen of the desktop shows the same.
+fn sign_of_hale(env: &Env, place: &Place, to: &Palette, t: f32) -> Node<Msg> {
+    let from = env.palette();
+    let [x, y, size, weight] = place.ring;
+    let [left, top, long, thick] = place.line;
+    let bronze = if to.sky == Mood::Day.palette().sky { to.accent } else { to.bronze };
+    let stops = place.stops(from.text).into_iter().map(|(at, ink)| (at, ink.mix(to.text, t))).collect();
+    let round = ring(RingState::Idle).size(size).stroke(weight).ink(Ink::Raw(from.ring.mix(bronze, t)));
+    stack([at(left, top, fade(stops).width(long).height(thick)), at(x, y, round)])
 }
 
 /// The picture of the person inside the ring, when there is one.

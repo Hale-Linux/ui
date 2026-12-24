@@ -33,8 +33,12 @@ fn the_right_password_opens_the_desktop() {
     l.say(Reply::Success);
     assert_eq!(l.world.borrow().remembered.as_deref(), Some("deniz"));
     l.pass(200.0);
-    assert!(l.stage.shows("Masaüstü açılıyor") && l.stage.ended().is_none());
-    l.pass(600.0);
+    assert!(l.stage.ended().is_none());
+    l.pass(250.0);
+    // Nothing but the sign is left when the desktop takes over.
+    assert!(!l.stage.shows("Deniz Kaya") && !l.stage.shows("Parola"), "{:?}", l.stage.words());
+    assert!(l.stage.words().is_empty(), "{:?}", l.stage.words());
+    l.pass(350.0);
     assert_eq!(l.stage.ended(), Some(0));
 }
 

@@ -16,6 +16,7 @@ pub struct World {
     pub now: Moment,
     pub battery: Option<Battery>,
     pub remembered: Option<String>,
+    pub mood: Mood,
     pub powered: Vec<Power>,
     pub refuses: bool,
     /// Whose picture is there, and the file.
@@ -34,6 +35,10 @@ impl Outside for Fake {
     fn remember(&self, login: &str) {
         self.0.borrow_mut().remembered = Some(login.to_owned());
     }
+    fn mood(&self, _: &str) -> Mood {
+        self.0.borrow().mood
+    }
+
     fn portrait(&self, login: &str) -> Box<dyn FnOnce() -> Option<Portrait> + Send> {
         let face = self.0.borrow().face.clone().filter(|f| f.0 == login);
         Box::new(move || Portrait::decode(&face?.1))
@@ -84,6 +89,7 @@ impl Login {
             now: Moment { hour: 8, minute: 42, second: 0, day: 24, month: 12, weekday: 4 },
             battery: Some(Battery { percent: 76, plugged: false }),
             remembered: None,
+            mood: Mood::Night,
             powered: Vec::new(),
             refuses: false,
             face: None,

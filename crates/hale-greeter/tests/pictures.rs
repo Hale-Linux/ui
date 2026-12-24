@@ -7,7 +7,7 @@ use hale_greeter::{
     system::Battery,
     wire::{Reply, Style, Trouble},
 };
-use hale_ui::{Code, Event, Lang};
+use hale_ui::{Code, Event, Lang, Mood};
 use std::path::{Path, PathBuf};
 
 /// Name of a state and how to get there.
@@ -127,6 +127,15 @@ const STATES: &[State] = &[
         l.pass(800.0);
     }),
     ("18-opening", |l| {
+        l.ready();
+        l.stage.write("gizli");
+        l.stage.press(Code::Enter);
+        l.say(Reply::Success);
+        l.say(Reply::Success);
+        l.pass(460.0);
+    }),
+    ("18-opening-day", |l| {
+        l.world.borrow_mut().mood = Mood::Day;
         l.ready();
         l.stage.write("gizli");
         l.stage.press(Code::Enter);

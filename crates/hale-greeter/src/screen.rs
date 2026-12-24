@@ -8,7 +8,7 @@ use crate::{
     wire::{Request, Style},
 };
 use hale_told::Question;
-use hale_ui::{App, Code, Cx, Env, Key, Node, Portrait, Press, Secret, Sender, Words, t};
+use hale_ui::{App, Code, Cx, Env, Key, Mood, Node, Portrait, Press, Secret, Sender, Words, t};
 use std::{collections::VecDeque, sync::mpsc};
 
 mod answers;
@@ -60,6 +60,8 @@ pub(crate) enum Scene {
     Login,
     /// The list of people on that line.
     People,
+    /// The sign of Hale, as the start screen of the desktop shows it in this mood.
+    Opening(Mood),
     /// Back at the picture of the boot screen, with these words.
     Leaving(Words),
 }

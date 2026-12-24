@@ -6,7 +6,7 @@ use crate::{
     talk::Heard,
     wire::{Reply, Request, Style, Trouble},
 };
-use hale_ui::{Cx, Words, t};
+use hale_ui::{Cx, Mood, Words, t};
 
 impl Screen {
     pub(super) fn start(&mut self) {
@@ -30,10 +30,12 @@ impl Screen {
         match (about, reply) {
             (About::Cancel, _) => {}
             (About::Start, Reply::Success) => {
+                let mut mood = Mood::Night;
                 if let Some(who) = &self.who {
                     self.outside.remember(&who.login);
+                    mood = self.outside.mood(&who.login);
                 }
-                self.scene = Scene::Leaving(t("Masaüstü açılıyor", "Opening the desktop"));
+                self.scene = Scene::Opening(mood);
                 cx.after(LEAVE, Msg::Leave);
             }
             (About::Start, reply) => {

@@ -60,6 +60,11 @@ Whoever has a picture sees it inside the ring beside the password: `/var/lib/Acc
 or `~/.face.icon` where that can be read. Only PNG and JPEG of a sensible size are opened, and what cannot
 be read is as good as no picture.
 
+While the desktop starts, the ring and its line become the sign of Hale on an even sky, in the size, place and
+colours with which the start screen of the theme begins (`splash/Splash.qml` in `theme`): one takes over from
+the other without a jump. Whether that desktop is light is in `/var/lib/hale/mood/NAME` (`night`, `day` or
+`auto`), because nobody can look into a home from here; without the file it is taken to be dark.
+
 Nobody may ever be locked out. When the screen falls three times in a row, finds no display or draws nothing
 for 90 seconds, greetd ends and systemd starts `plasmalogin.service`, KDE's login screen. When
 that one fails as well, the first terminal offers a login in text. `greetd.service.d/hale.conf` and

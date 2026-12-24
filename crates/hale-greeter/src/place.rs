@@ -44,6 +44,26 @@ impl Place {
         }
     }
 
+    /// The sign of Hale with which the start screen of the desktop begins (repository `theme`,
+    /// `splash/Splash.qml`): in a square of 64 the ring is 46 wide with a line of 5, and the line below it
+    /// 62 long and 5 thick. Plasma measures in logical units, and so does this.
+    pub fn sign(width: f32, height: f32) -> Self {
+        let size = match height {
+            h if h < 880.0 => 97.0f32,
+            h if h < 1330.0 => 121.0,
+            h if h < 1700.0 => 169.0,
+            _ => 241.0,
+        };
+        let unit = size / 46.0;
+        let ground = (height * 0.47).floor() + (size / 2.0).floor() + 1.0;
+        let long = (62.0 * unit).round();
+        Self {
+            ring: [((width - size) / 2.0).round(), ground - size, size, 5.0 * unit],
+            line: [((width - long) / 2.0).round(), ground, long, (5.0 * unit).round()],
+            login: 0.0,
+        }
+    }
+
     /// The login: the same place as on the lock screen of the desktop.
     pub fn login(width: f32, height: f32) -> Self {
         let roomy = is_roomy(height);
@@ -154,6 +174,21 @@ mod tests {
             );
             assert!((px(p.line[2]) - line).abs() < 0.01 && (px(p.line[3]) - thick).abs() < 0.01, "{w}: {p:?}");
             assert!((px(p.line[0]) - ((w * scale - line) / 2.0).floor()).abs() < 0.6, "{w}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn it_ends_where_the_start_screen_begins() {
+        // The numbers of Splash.qml.
+        for (w, h, ring, left, ground, long, thick) in [
+            (1366.0, 768.0, 97.0, 635.0, 409.0, 131.0, 11.0),
+            (1920.0, 1080.0, 121.0, 900.0, 568.0, 163.0, 13.0),
+            (2560.0, 1440.0, 169.0, 1196.0, 761.0, 228.0, 18.0),
+        ] {
+            let p = Place::sign(w, h);
+            assert_eq!((p.ring[2], p.ring[0], p.line[1], p.line[2], p.line[3]), (ring, left, ground, long, thick));
+            assert_eq!(p.ring[1] + p.ring[2], ground);
+            assert!((p.ring[3] - ring * 5.0 / 46.0).abs() < 0.01);
         }
     }
 

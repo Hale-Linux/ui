@@ -1,12 +1,26 @@
 //! What the login screen asks this computer: the time, the battery, the keyboard, and to switch off.
 
 use crate::people::{self, Memory, Person};
-use hale_ui::{Portrait, Words, same, t};
+use hale_ui::{Mood, Portrait, Words, same, t};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+/// One file for each account with `night`, `day` or `auto`, for the screens before the desktop: they cannot
+/// look into anybody's home. Without it the desktop is taken to be dark.
+const MOODS: &str = "/var/lib/hale/mood";
+
+/// What a file in [`MOODS`] means at this hour. `auto` changes at the hours of the theme, 7 and 19.
+fn mood_of(told: &str, hour: u8) -> Mood {
+    match told.trim() {
+        "day" => Mood::Day,
+        "auto" if (7..19).contains(&hour) => Mood::Day,
+        _ => Mood::Night,
+    }
+}
 
 /// A moment on the wall clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +88,8 @@ pub trait Outside {
     fn remember(&self, login: &str);
     /// Looks for the picture of an account. Takes a moment, so it runs in a thread.
     fn portrait(&self, login: &str) -> Box<dyn FnOnce() -> Option<Portrait> + Send>;
+    /// How the desktop of this account will look when it opens.
+    fn mood(&self, login: &str) -> Mood;
     /// The time.
     fn now(&self) -> Moment;
     /// The battery, if there is one.
@@ -116,6 +132,18 @@ impl Outside for Computer {
         let home = people::home(&fs::read_to_string("/etc/passwd").unwrap_or_default(), login);
         let places = pictures_of(login, home);
         Box::new(move || places.iter().find_map(|place| Portrait::read(place)))
+    }
+
+    fn mood(&self, login: &str) -> Mood {
+        // `login` comes from /etc/passwd or was accepted by PAM, but it becomes part of a path here.
+        if !people::is_login(login) {
+            return Mood::Night;
+        }
+        let mut told = String::new();
+        if let Ok(file) = fs::File::open(Path::new(MOODS).join(login)) {
+            let _ = file.take(16).read_to_string(&mut told);
+        }
+        mood_of(&told, self.now().hour)
     }
 
     fn now(&self) -> Moment {
@@ -273,6 +301,22 @@ fn plain(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mood_of_the_desktop() {
+        for (told, hour, want) in [
+            ("night\n", 12, Mood::Night),
+            ("day\n", 23, Mood::Day),
+            ("auto", 6, Mood::Night),
+            ("auto", 7, Mood::Day),
+            ("auto", 18, Mood::Day),
+            ("auto", 19, Mood::Night),
+            ("", 12, Mood::Night),
+            ("../day", 12, Mood::Night),
+        ] {
+            assert_eq!(mood_of(told, hour), want, "{told} at {hour}");
+        }
+    }
 
     #[test]
     fn the_installed_layout_comes_first() {
