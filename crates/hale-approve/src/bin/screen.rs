@@ -9,13 +9,14 @@ use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
     guard();
-    let mut socket = PathBuf::from(SOCKET);
+    let (mut socket, mut back_to) = (PathBuf::from(SOCKET), None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match (arg.to_str(), args.next()) {
             (Some("--socket"), Some(path)) => socket = path.into(),
+            (Some("--back"), Some(terminal)) => back_to = terminal.to_str().and_then(|n| n.parse().ok()),
             _ => {
-                eprintln!("usage: hale-approve-screen [--socket PATH]");
+                eprintln!("usage: hale-approve-screen [--socket PATH] [--back TERMINAL]");
                 return ExitCode::from(2);
             }
         }
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         switch_keys: false,
         // Otherwise a program could take the screen away before anybody has read it, again and again.
         stay_in_front: true,
+        back_to,
         evict: Some(rival::end),
         patience: Some(Duration::from_secs(5)),
         ..Setup::default()

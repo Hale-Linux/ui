@@ -63,8 +63,8 @@ impl<A: App> Seat<A> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the keyboard layouts of xkb are missing"))?;
         (keyboards.grab, keyboards.physical_only) = (setup.grab, setup.physical_only);
         let vt = match setup.terminal {
-            Terminal::New => Some(Vt::take(None, setup.stay_in_front)?),
-            Terminal::Number(n) => Some(Vt::take(Some(n), setup.stay_in_front)?),
+            Terminal::New => Some(Vt::take(None, setup.stay_in_front, setup.back_to)?),
+            Terminal::Number(n) => Some(Vt::take(Some(n), setup.stay_in_front, setup.back_to)?),
             Terminal::None => None,
         };
         let mut display = Display::new(vt, signals);

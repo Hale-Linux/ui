@@ -30,6 +30,21 @@ Tests compare what they draw with the pictures in `tests/pictures` of each crate
 initramfs with everything they need, with systemd and SELinux if wanted, or boots the whole tree;
 `machine.py` starts it, types, moves the mouse, takes pictures and runs commands inside.
 
+## The approval screen and the rest of the system
+
+* `HandleSecureAttentionKey=ignore` in `logind.conf` keeps logind from showing the login screen at the same
+  four keys. Without it the screen opens as well, and still leads back to the desktop, but both flash by.
+* Only keyboards count that root alone may write to. udev lends some keyboards to the person at the computer
+  because they look like a game controller; a rule that takes the tag `uaccess` from everything with
+  `ID_INPUT_KEYBOARD` makes them count again.
+* Keyboards over Bluetooth count as long as `/dev/uhid` belongs to root alone, as it does unless somebody
+  changes it: the Bluetooth service makes them there. What programs make through `/dev/uinput` never counts.
+* While the screen is open, terminals cannot be switched. The service lifts that lock whatever becomes of the
+  screen, and `ExecStopPost` of its unit when both are gone.
+* A program that keeps the monitors to itself is ended, and the screen says which one it was. With
+  `/sys/kernel/debug` mounted it is the right one; without it, everybody who has the display device open is
+  meant, except the services of the system and the window managers of logind's sessions.
+
 ## Using the toolkit
 
     [dependencies]

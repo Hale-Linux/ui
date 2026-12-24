@@ -169,8 +169,8 @@ pub(super) struct Vt {
 
 impl Vt {
     /// Takes terminal `number`, or a free one, and brings it to the front. With `stay` nobody can take it
-    /// from there before the value is dropped.
-    pub fn take(number: Option<u16>, stay: bool) -> io::Result<Self> {
+    /// from there before the value is dropped. Then `back` comes to the front, or what is there now.
+    pub fn take(number: Option<u16>, stay: bool, back: Option<u16>) -> io::Result<Self> {
         let any = tty(0)?;
         let fresh = number.is_none();
         let number = match number {
@@ -182,7 +182,7 @@ impl Vt {
                 u16::try_from(free).ok().filter(|n| (1..=63).contains(n)).ok_or(io::Errno::NODEV)?
             }
         };
-        let before = active().filter(|a| *a != number);
+        let before = back.or_else(active).filter(|a| *a != number);
         let tty = tty(number)?;
         let mut old = (0i32, K_UNICODE as i32);
         // SAFETY: both calls write one int.

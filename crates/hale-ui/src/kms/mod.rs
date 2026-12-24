@@ -70,6 +70,8 @@ pub struct Setup {
     /// outlives a program that is killed, so only a program that is watched over may ask for it: see
     /// [`allow_switching`].
     pub stay_in_front: bool,
+    /// The terminal that comes to the front at the end. Without a number that is the one in front at the start.
+    pub back_to: Option<u16>,
     /// Called with the path of a display device, and the time it has been waited for, when another program
     /// still holds its monitors 300 ms after the terminal is ours, and then again and again for four seconds:
     /// whoever may open the device can take them in the moment between two terminals. This is the place to end
@@ -97,6 +99,7 @@ impl Default for Setup {
             end_when_left: false,
             switch_keys: true,
             stay_in_front: false,
+            back_to: None,
             evict: None,
             patience: Some(Duration::from_secs(20)),
             sleep_after: None,

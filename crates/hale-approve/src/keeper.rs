@@ -134,6 +134,9 @@ pub struct Keeper {
     keyboards: Vec<Keyboard>,
     names: usize,
     chord: Chord,
+    /// The terminal that was in front when some of the four keys were held and one was still missing. Others
+    /// hear them as well: unless it is told not to, logind has the login screen shown at the last one.
+    place: Option<u16>,
     uevents: Uevents,
     haled: Option<Haled>,
     /// When to look for the system service again, and how long to wait after that.
@@ -155,6 +158,7 @@ impl Keeper {
             keyboards: Vec::new(),
             names: 0,
             chord: Chord::default(),
+            place: None,
             uevents,
             haled: None,
             retry: (Instant::now(), Duration::from_secs(1)),
@@ -308,7 +312,10 @@ impl Keeper {
         }
         gone.into_iter().rev().for_each(|i| self.unplugged(i));
         if complete && self.honest(&used) {
-            self.show();
+            let place = self.place.take();
+            self.show(place);
+        } else {
+            self.place = self.chord.is_begun().then(active_terminal).flatten();
         }
     }
 
@@ -346,7 +353,7 @@ impl Keeper {
             self.later();
         }
         if show && self.may_show() {
-            self.show();
+            self.show(None);
         }
     }
 
@@ -360,17 +367,19 @@ impl Keeper {
         may
     }
 
-    /// Opens the screen, unless it is open.
-    fn show(&mut self) {
+    /// Opens the screen, unless it is open. At the end the person is back at the terminal `place`, or at the
+    /// one in front now.
+    fn show(&mut self, place: Option<u16>) {
         if let Some(screen) = &self.screen {
             self.again |= screen.leaving;
             return;
         }
-        let before = active_terminal().unwrap_or_default();
+        let before = place.or_else(active_terminal).unwrap_or_default();
         self.setup.note(None, before);
         let child = Command::new(&self.setup.screen)
             .arg("--socket")
             .arg(&self.setup.socket)
+            .args((before != 0).then(|| ["--back".to_owned(), before.to_string()]).into_iter().flatten())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn();
@@ -446,7 +455,7 @@ impl Keeper {
             self.chord.now_held(k.name, &k.device.down());
         }
         if std::mem::take(&mut self.again) {
-            self.show();
+            self.show(None);
         }
     }
 }

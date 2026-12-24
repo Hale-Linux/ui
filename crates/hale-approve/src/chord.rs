@@ -40,6 +40,11 @@ impl Chord {
         PARTS.iter().all(|part| part.iter().any(|k| self.boards.iter().any(|b| b.1.has(*k))))
     }
 
+    /// Whether at least one of the four is held.
+    pub fn is_begun(&self) -> bool {
+        self.boards.iter().any(|b| !b.1.is_empty())
+    }
+
     /// A key went down (1), came up (0) or repeats (2). True when going down completed the four.
     pub fn key(&mut self, board: usize, code: u16, value: i32) -> bool {
         let before = self.is_held();
