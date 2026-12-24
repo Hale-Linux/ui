@@ -179,7 +179,8 @@ impl Device {
     /// Asks the kernel to pass on nothing but these keys. Everything else is never delivered, so it does
     /// not even wake the program.
     pub fn only(&self, keys: &KeySet) -> io::Result<()> {
-        let mut kinds = [0u8; 4];
+        // The kernel wants whole machine words.
+        let mut kinds = [0u8; 8];
         kinds[0] = 1 << KEY;
         for (kind, bits) in [(SYN, &kinds[..]), (KEY, &keys.0[..])] {
             let mut mask =
