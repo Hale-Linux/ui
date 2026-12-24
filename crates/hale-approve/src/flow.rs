@@ -242,7 +242,7 @@ impl<O: Outside> Flow<O> {
                 t("Yanıt gelmedi", "No answer came"),
                 t(
                     "Onayın gönderildi, ama sistem ne yaptığını söylemedi. Akış’ta görebilirsin.",
-                    "Your approval was sent, but the system did not say what it did. You can see it in the flow.",
+                    "Your approval was sent, but the system did not say what it did. You can see it under Activity.",
                 ),
             ),
             _ => (

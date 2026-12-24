@@ -142,7 +142,7 @@ pub fn wifi() -> Value {
              "text": {"tr": "Wi-Fi bir kez kesilir, birkaç saniyede geri gelir. Pil biraz daha çabuk biter.",
                       "en": "Wi-Fi drops once and is back within a few seconds. The battery runs down a little faster."}}
         ],
-        "undo": {"possible": true, "text": {"tr": "Evet, Akış’tan geri alabilirsin.", "en": "Yes, from the flow."}},
+        "undo": {"possible": true, "text": {"tr": "Evet, Akış’tan geri alabilirsin.", "en": "Yes, under Activity."}},
         "needs": "hold", "asked": {"who": "Memo", "known": true, "quote": "wifi sürekli kopuyor, bak bakalım"}
     })
 }
