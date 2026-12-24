@@ -16,6 +16,8 @@ What Hale draws itself, outside of Plasma:
     make vm TREE=…  # the display back end on a real kernel in QEMU, without KVM; TREE is an unpacked image
     make vm-monitors TREE=…  # two monitors, plugging in and out, saving power, other terminals
     make vm-approve TREE=…   # the installed approval screen with systemd, logind and PAM
+    make vm-core TREE=… CORE=…  # the same with the real haled; CORE is the DESTDIR of its make install
+    make vm-kwin TREE=…      # the approval screen above KWin: the whole tree boots, and the desktop comes back
     make desktop TREE=…  # the Wayland back end in that image's own KWin, without a screen
     make install DESTDIR=…
 
@@ -25,8 +27,8 @@ Tests compare what they draw with the pictures in `tests/pictures` of each crate
 `HALE_UI_ACCEPT=1 make check` takes over the new ones; look at them before committing.
 
 `tests/vm` can be used for other programs too: `initramfs.py` packs programs from an image tree into an
-initramfs with everything they need, with systemd if wanted; `machine.py` boots it, types, moves the
-mouse, takes pictures and runs commands inside.
+initramfs with everything they need, with systemd and SELinux if wanted, or boots the whole tree;
+`machine.py` starts it, types, moves the mouse, takes pictures and runs commands inside.
 
 ## Using the toolkit
 

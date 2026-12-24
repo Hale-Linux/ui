@@ -40,6 +40,7 @@ def play(gpu, pack, args):
     with Machine(pack.vmlinuz, initrd, work, gpu=gpu, size=size) as vm:
         vm.wait_for("vm: ready", 180)
         at = vm.wait_for("display: ", 60)
+        vm.wait_for("\n", 10, at)
         print(f"{gpu}: up after {time.time() - started:.0f} s")
         check(f"{gpu}: {vm.serial()[at:].splitlines()[0]}", True)
         time.sleep(1.5)
