@@ -217,6 +217,7 @@ mod tests {
         assert_eq!(Wish::from_ssh(Some("none")), Wish::Notice);
         assert_eq!(Wish::from_ssh(None), Wish::Answer);
         let (page, ..) = page("Allow use of key x?", Wish::Consent, None);
-        assert!(page.no_answer && page.what.get(Lang::Tr) == "Allow use of key x?");
+        assert!(page.no_answer && page.what.get(Lang::Tr) == "Bir SSH anahtarı kullanılacak");
+        assert_eq!(page.facts[0].value, "x");
     }
 }
