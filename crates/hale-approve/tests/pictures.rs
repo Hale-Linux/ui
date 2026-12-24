@@ -91,6 +91,16 @@ const STATES: &[State] = &[
         s.checked("h-upgrade", Proof::Wrong);
         s.pass(300.0);
     }),
+    ("26-caps-wrong", |s| {
+        s.stage.event(Event::Caps(true));
+        s.pending(&[upgrade()]);
+        s.pass(600.0);
+        s.stage.write("GIZLI12");
+        s.stage.press(Code::Enter);
+        s.checked("h-upgrade", Proof::Wrong);
+        s.pass(300.0);
+        assert!(s.stage.shows("Caps Lock"), "beside the wrong password");
+    }),
     ("14-password-right", |s| {
         s.pending(&[upgrade()]);
         s.pass(600.0);

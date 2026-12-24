@@ -5,8 +5,8 @@ use crate::{
     window::{Msg, Step, Window},
 };
 use hale_ui::{
-    Align, Env, FILL, Icon, Ink, Node, Place as _, RingState, Words, action, col, column, fade, field, heading, icon,
-    key_cap, link, password, ring, row, same, scroll, space, spring, stack, t, text,
+    Align, Env, FILL, Icon, Ink, Length, Node, Place as _, RingState, Words, action, caps_lock, col, column, fade,
+    field, heading, icon, key_cap, link, password, ring, row, same, scroll, space, spring, stack, t, text,
     tokens::{LINE_FOCUS, LINE_HAIRLINE, MOTION_NORMAL, MOTION_QUICK, RADIUS},
 };
 
@@ -70,7 +70,7 @@ fn sheet(w: &Window, env: &Env, wide: f32, ground: f32) -> Node<Msg> {
     // Long texts scroll; the answer never leaves the screen.
     let room = ground - top - FOOT - 24.0;
     let body = column(body).width(FILL);
-    let body = stack([scroll("body", body)]).width(FILL).max_height(room);
+    let body = stack([scroll("body", body).height(Length::Auto)]).width(FILL).max_height(room);
     let all = col![body.pad_each(LEFT, top, RIGHT, 0.0), foot].width(FILL);
     all.back(Ink::Sheet).round_top(RADIUS).edge(Ink::Hairline, [line, line, line, 0.0]).shadow(40.0)
 }
@@ -138,9 +138,6 @@ fn why(w: &Window, env: &Env) -> Vec<Node<Msg>> {
     if !env.keyboard {
         return notice(Icon::Keyboard, t("Klavye bağlı değil", "No keyboard is connected"));
     }
-    if env.caps {
-        return notice(Icon::Caps, t("Büyük harf kilidi açık", "Caps lock is on"));
-    }
     if !w.question.password && is_long(&w.question.words, env) {
         return vec![text(&w.question.words).size(15.0).lines(2).into()];
     }
@@ -190,6 +187,9 @@ fn answer(w: &Window, env: &Env, on: bool, weight: f32) -> Node<Msg> {
         let f = password("answer", "", &w.typed, Msg::Typed).limit(500).placeholder(placeholder);
         let f = f.reveal(w.shown, Msg::Show).on_submit(Msg::Submit).resting(rests).bare();
         parts.push(Node::from(f).autofocus().width(FILL));
+        if !rests {
+            parts.extend(caps_lock(env));
+        }
         if !w.typed.is_empty() {
             let words = if w.shown { t("Gizle", "Hide") } else { t("Göster", "Show") };
             parts.push(link(words, Msg::Show).id("show").size(14.0).into());

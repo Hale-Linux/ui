@@ -8,8 +8,9 @@ use crate::{
     wire::Style,
 };
 use hale_ui::{
-    Align, Env, FILL, Icon, Ink, Justify, Node, Picture, Place as _, RingState, Words, action, col, column, fade,
-    field, heading, icon, link, night_sky, password, picture, pressable, ring, row, scroll, space, stack, t, text,
+    Align, Env, FILL, Icon, Ink, Justify, Node, Picture, Place as _, RingState, Words, action, caps_lock, col, column,
+    fade, field, heading, icon, link, night_sky, password, picture, pressable, ring, row, scroll, space, stack, t,
+    text,
     tokens::{LINE_FOCUS, LINE_HAIRLINE, MOTION_NORMAL, MOTION_QUICK, MOTION_SLOW, RADIUS},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -263,9 +264,8 @@ fn below(s: &Screen, env: &Env, place: &Place) -> Node<Msg> {
         if !env.keyboard {
             let words = t("Klavye bağlı değil", "No keyboard is connected");
             lines.push(row([icon(Icon::Keyboard, 20.0, 1.5, Ink::Orange), notice(words)]).gap(8.0));
-        } else if env.caps {
-            let words = t("Büyük harf kilidi açık", "Caps lock is on");
-            lines.push(row([icon(Icon::Caps, 18.0, 1.5, Ink::Orange), notice(words)]).gap(6.0));
+        } else {
+            lines.extend(caps_lock(env));
         }
     }
     let top = place.line[1] + place.line[3] + 16.0;

@@ -58,6 +58,20 @@ fn a_wrong_password_is_said_and_asked_for_again() {
 }
 
 #[test]
+fn caps_lock_is_told_beside_a_refused_password() {
+    let mut l = Login::new(Lang::Tr, SCREEN);
+    l.stage.event(Event::Caps(true));
+    l.ready();
+    assert!(l.stage.shows("Caps Lock açık"), "it was on before the screen came");
+    l.stage.write("GIZLI");
+    l.stage.press(Code::Enter);
+    l.refuse();
+    assert!(l.stage.shows("Parola doğru değil") && l.stage.shows("Caps Lock açık"));
+    l.stage.event(Event::Caps(false));
+    assert!(l.stage.shows("Parola doğru değil") && !l.stage.shows("Caps Lock"));
+}
+
+#[test]
 fn a_code_is_asked_for_after_the_password() {
     let mut l = Login::new(Lang::Tr, SCREEN);
     l.ready();
@@ -238,7 +252,7 @@ fn the_foot_has_its_words() {
     l.stage.click("layout");
     assert!(l.stage.shows("Türkçe F") && l.stage.focused("answer"));
     l.stage.event(Event::Caps(true));
-    assert!(l.stage.shows("Büyük harf kilidi açık"));
+    assert!(l.stage.shows("Caps Lock açık"));
     l.stage.click("restart");
     assert_eq!(l.world.borrow().powered, [Power::Restart]);
     std::thread::sleep(std::time::Duration::from_millis(50));

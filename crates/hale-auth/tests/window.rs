@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use hale_auth::{helper::Heard, order::Outcome};
-use hale_ui::{Code, Lang, Mods};
+use hale_ui::{Code, Event, Lang, Mods};
 
 const SCREEN: Size = (1366, 768, 1.0);
 
@@ -43,6 +43,20 @@ fn a_wrong_password_is_said_and_asked_for_again() {
     assert_eq!(w.answers(), ["right"]);
     w.hear(Heard::Over(true));
     assert_eq!(w.told(), [Outcome::Granted]);
+}
+
+#[test]
+fn caps_lock_is_told_beside_a_refused_password() {
+    let mut w = Prompt::new(Lang::Tr, SCREEN, order("org.freedesktop.systemd1.manage-units"));
+    w.stage.event(Event::Caps(true));
+    w.asks("Password: ");
+    assert!(w.stage.shows("Caps Lock açık"), "it was on before the window came");
+    w.stage.write("GIZLI");
+    w.stage.press(Code::Enter);
+    w.hear(Heard::Over(false));
+    assert!(w.stage.shows("Parola yanlış") && w.stage.shows("Caps Lock açık"));
+    w.stage.event(Event::Caps(false));
+    assert!(w.stage.shows("Parola yanlış") && !w.stage.shows("Caps Lock"));
 }
 
 #[test]

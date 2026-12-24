@@ -59,7 +59,7 @@ fn screen() -> ExitCode {
         variant: first.variant,
         pointer: true,
         grab: false,
-        physical_only: false,
+        digits: true,
         keep_mode: true,
         end_when_left: false,
         switch_keys: true,

@@ -131,6 +131,15 @@ const STATES: &[State] = &[
         p.stage.advance(300.0);
         p
     }),
+    ("18-caps-wrong", |l, m, s| {
+        let mut p = usual(l, m, s);
+        p.stage.event(Event::Caps(true));
+        p.stage.write("GIZLI");
+        p.stage.press(Code::Enter);
+        p.hear(Heard::Over(false));
+        p.stage.advance(300.0);
+        p
+    }),
     ("14-no-keyboard", |l, m, s| {
         let mut p = usual(l, m, s);
         p.stage.event(Event::Keyboard(false));
@@ -227,7 +236,7 @@ fn every_state_looks_as_it_should_in_english() {
 
 #[test]
 fn it_looks_as_it_should_by_day() {
-    all(&["01", "05", "20"], Lang::Tr, Mood::Day, LAPTOP);
+    all(&["01", "05", "18", "20"], Lang::Tr, Mood::Day, LAPTOP);
 }
 
 #[test]

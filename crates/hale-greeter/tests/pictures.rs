@@ -50,6 +50,14 @@ const STATES: &[State] = &[
         l.stage.write("GIZ");
         l.pass(300.0);
     }),
+    ("21-caps-wrong", |l| {
+        l.ready();
+        l.stage.event(Event::Caps(true));
+        l.stage.write("GIZLI");
+        l.stage.press(Code::Enter);
+        l.refuse();
+        l.pass(300.0);
+    }),
     ("09-people", |l| {
         l.ready();
         l.stage.click("others");
