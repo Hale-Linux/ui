@@ -85,6 +85,7 @@ install:
 	install -Dm 644 crates/hale-greeter/data/greetd.conf $(UNITS)/greetd.service.d/hale.conf
 	install -Dm 644 crates/hale-greeter/data/plasmalogin.conf $(UNITS)/plasmalogin.service.d/hale.conf
 	ln -sfn getty@.service $(UNITS)/autovt@.service
+	install -Dm 644 crates/hale-greeter/data/tmpfiles.conf $(DESTDIR)$(PREFIX)/lib/tmpfiles.d/hale-greeter.conf
 	install -Dm 644 -t $(DESTDIR)$(PREFIX)/lib/systemd/user crates/hale-auth/data/hale-auth.service crates/hale-auth/data/hale-auth-spare.service
 	install -Dm 644 crates/hale-auth/data/plasma-polkit-agent.conf \
 		$(DESTDIR)$(PREFIX)/lib/systemd/user/plasma-polkit-agent.service.d/50-hale.conf

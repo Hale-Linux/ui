@@ -99,6 +99,7 @@ fn page(prompt: &str, wish: Wish, asker: Option<&Asker>) -> (Page, Question, boo
         what = t("Bir SSH anahtarı kullanılacak", "An SSH key will be used");
         note = None;
         why = Words::default();
+        asks.words = Words::default();
         fact(t("Anahtar", "Key"), key);
         fact(
             t("Parmak izi", "Fingerprint"),
@@ -108,6 +109,7 @@ fn page(prompt: &str, wish: Wish, asker: Option<&Asker>) -> (Page, Question, boo
         what = t("Güvenlik anahtarına dokun", "Touch the security key");
         note = None;
         why = Words::default();
+        asks.words = Words::default();
         fact(t("Anahtar", "Key"), key);
     } else {
         what = if text.is_empty() { t("Bir parola isteniyor", "A password is asked for") } else { same(text.clone()) };
