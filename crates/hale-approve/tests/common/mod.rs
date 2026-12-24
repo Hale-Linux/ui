@@ -6,7 +6,7 @@ use hale_approve::{
     pam::Proof,
     wire::{Order, understand},
 };
-use hale_ui::{Lang, Mood, Options, Secret, Sender, headless::Stage};
+use hale_ui::{Code, Lang, Mood, Options, Secret, Sender, headless::Stage};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
 
@@ -196,4 +196,18 @@ pub fn altered(item: &Value, hash: &str) -> Value {
     item["hash"] = hash.into();
     item["rows"][0]["text"] = json!({"tr": "Başka bir şey yapılır.", "en": "Something else is done."});
     item
+}
+
+pub fn approved(id: &str, hash: &str, with: &str) -> Value {
+    json!({"op": "approve", "id": id, "hash": hash, "with": with})
+}
+
+pub fn refused(id: &str) -> Value {
+    json!({"op": "refuse", "id": id})
+}
+
+pub fn hold(s: &mut Screen, ms: f64) {
+    s.stage.hold(Code::Enter);
+    s.pass(ms);
+    s.stage.release(Code::Enter);
 }
