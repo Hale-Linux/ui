@@ -1,7 +1,10 @@
 //! Ctrl+Alt+Shift+Esc.
 //!
-//! No program can keep these keys from the kernel, and programs cannot press them either: only keyboards
-//! that really exist are asked. So whoever presses them knows that the screen that opens is the real one.
+//! No program can keep these keys from the kernel, so whoever presses them knows that the screen that opens is
+//! the real one. The other way round it takes more: a program can write into a keyboard when it may open its
+//! device for writing, and can make one up. So only keyboards count that root alone may write to and that no
+//! program made, see [`Doubt`](hale_ui::kms::Doubt), and the keeper looks at that again whenever the four are
+//! complete.
 
 use hale_ui::kms::evdev::{KeySet, key};
 
@@ -51,6 +54,11 @@ impl Chord {
         let mut ours = KeySet::default();
         keys().iter().filter(|k| down.has(*k)).for_each(|k| ours.set(k, true));
         *self.board(board) = ours;
+    }
+
+    /// Whether one of the four is held on this keyboard.
+    pub fn uses(&self, board: usize) -> bool {
+        self.boards.iter().any(|b| b.0 == board && !b.1.is_empty())
     }
 
     /// A keyboard was unplugged.
@@ -106,8 +114,9 @@ mod tests {
         c.key(1, LEFT_ALT, 1);
         c.key(2, LEFT_SHIFT, 1);
         assert!(c.key(2, ESC, 1));
+        assert!(c.uses(1) && c.uses(2) && !c.uses(3));
         c.forget(1);
-        assert!(!c.is_held());
+        assert!(!c.is_held() && !c.uses(1));
         c.key(2, ESC, 0);
         assert!(!c.key(2, ESC, 1), "Ctrl and Alt went away with their keyboard");
     }

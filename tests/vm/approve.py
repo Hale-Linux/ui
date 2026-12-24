@@ -18,6 +18,7 @@ from pathlib import Path
 from PIL import Image
 
 import attack
+import keyboards
 from initramfs import Pack
 from machine import GPUS, Machine
 
@@ -63,8 +64,6 @@ def speaks(path):
 
 
 class Test:
-    rounds = 20
-
     def __init__(self, vm, out, name):
         self.vm, self.out, self.name = vm, out, name
         self.bad = 0
@@ -79,7 +78,7 @@ class Test:
     def terminal(self):
         return self.vm.run("cat /sys/class/tty/tty0/active")
 
-    def until(self, what, test, seconds=30):
+    def until(self, what, test, seconds=60):
         end = time.time() + seconds
         while time.time() < end:
             if test():
@@ -88,7 +87,7 @@ class Test:
         self.check(what, False, f"not within {seconds} s")
         return False
 
-    def opened(self, seconds=30, to_read=True):
+    def opened(self, seconds=60, to_read=True):
         """The screen is there and, if it stays long enough `to_read`, says something. Until it does, the
         last picture of the desktop stays on the monitor."""
         now = lambda: self.vm.shot(self.out / "work" / self.name / "now.png", settle=0.3, seconds=2)
@@ -105,7 +104,7 @@ class Test:
             path.write_bytes(best)
         return best is not None
 
-    def closed(self, seconds=30):
+    def closed(self, seconds=60):
         return self.until("the desktop comes back", lambda: self.terminal() == "tty1" and not self.screen(), seconds)
 
     def screen(self):
@@ -129,22 +128,6 @@ class Test:
         lines = [l.split(" ", 1)[1] for l in self.vm.run("cat /run/heard; : > /run/heard").splitlines() if " {" in l]
         return [o for o in map(json.loads, lines) if o["op"] != "subscribe"]
 
-    def locked(self):
-        """The session is locked: only a number is shown until the password was right."""
-        self.offer(request("five", "hold", "Kilit arkasında"))
-        self.vm.run("echo 'lock 1000' > /run/commands")
-        self.vm.press(*CHORD)
-        self.opened()
-        self.shot("12-locked")
-        self.vm.write(PASSWORD)
-        self.vm.press("ret")
-        self.until("the password opens it", lambda: '"reveal"' in self.vm.run("cat /run/heard"))
-        self.shot("13-unlocked", settle=1.5)
-        self.check("the password only reveals", self.heard() == [{"op": "reveal", "uid": 1000}])
-        self.vm.press("esc")
-        self.closed()
-        self.check("then it is a request like any other", self.heard() == [{"op": "refuse", "id": "five"}])
-
     def lawful(self):
         """What SELinux had against the programs of Hale."""
         denied = vm_lines(self.vm.run("journalctl -b -k -o cat --no-pager", 60), "avc:  denied")
@@ -160,14 +143,33 @@ class Test:
         return value["Rss"], value["Private_Clean"] + value["Private_Dirty"]
 
 
-def play(t):
+def play(t, parts):
+    """The machine at rest, then these parts, then at rest again."""
     vm = t.vm
-    desktop = t.shot("0-desktop")
     t.check("nobody opened it", t.terminal() == "tty1" and not t.screen())
     t.check("SELinux watches", vm.run("getenforce") == "Enforcing", vm.run(f"tr -d '\\000' </proc/{t.keeper()}/attr/current; echo"))
     all_, own = t.memory()
     t.check("it rests in less than 6 MB", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
+    for part in parts:
+        started = time.time()
+        part(t, request)
+        print(f"        {part.__name__}: {time.time() - started:.0f} s", flush=True)
+    for _ in range(5):
+        vm.press(*CHORD)
+        t.opened(to_read=False)
+        t.closed()
+    all_, own = t.memory()
+    t.check("it stays small", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
+    log = vm.run("journalctl -b -u hale-approve -o cat")
+    print("\n".join(f"        {l}" for l in log.splitlines()))
+    t.check("nothing panicked", "panicked" not in log)
+    t.lawful()
 
+
+def answers(t, request):
+    """What people do."""
+    vm = t.vm
+    desktop = t.shot("0-desktop")
     vm.press(*CHORD)
     t.check("the chord opens it, and it says that nothing waits", t.glimpse("1-nothing"))
     t.closed()
@@ -215,17 +217,13 @@ def play(t):
     heard = t.heard()
     t.check("the right password and holding approve", heard == [{"op": "approve", "id": "three", "hash": "hash of three", "with": "password"}], str(heard))
 
-    # A program cannot do any of this.
-    t.offer(request("four", "hold", "Kimse dokunmuyor"))
-    vm.run("inject 29 56 42 1", 60)
-    t.check("a made-up keyboard does not open it", t.terminal() == "tty1" and not t.screen())
-    vm.run("echo show > /run/commands")
-    t.opened()
-    vm.run("inject 28", 60)
-    vm.run("inject 1", 60)
-    t.check("nor does it approve or refuse", t.heard() == [] and t.terminal() != "tty1")
 
-    # Whatever happens to it, the desktop comes back.
+def crashes(t, request):
+    """Whatever happens to it, the desktop comes back, and terminals can be switched."""
+    vm = t.vm
+    t.offer(request("four", "hold", "Hepsi ölür"))
+    vm.press(*CHORD)
+    t.opened()
     vm.run(f"kill -9 {t.screen()}")
     t.closed()
     t.shot("9-desktop")
@@ -262,30 +260,27 @@ def play(t):
     vm.run("systemctl start hale-approve")
     t.watches()
 
-    # A keyboard that comes later counts, too.
-    vm.ask("device_add", driver="usb-kbd", id="late", bus="usb.0")
-    time.sleep(4)
+
+def locked(t, request):
+    """The session is locked: only a number is shown until the password was right."""
+    vm = t.vm
+    t.offer(request("five", "hold", "Kilit arkasında"))
+    vm.run("echo 'lock 1000' > /run/commands")
     vm.press(*CHORD)
-    t.check("a keyboard that was plugged in later works", t.opened())
+    t.opened()
+    t.shot("12-locked")
+    vm.write(PASSWORD)
+    vm.press("ret")
+    t.until("the password opens it", lambda: '"reveal"' in vm.run("cat /run/heard"))
+    t.shot("13-unlocked", settle=1.5)
+    t.check("the password only reveals", t.heard() == [{"op": "reveal", "uid": 1000}])
     vm.press("esc")
     t.closed()
-    t.check("and refuses", t.heard() == [{"op": "refuse", "id": "four"}])
-    vm.ask("device_del", id="late")
-    time.sleep(2)
+    t.check("then it is a request like any other", t.heard() == [{"op": "refuse", "id": "five"}])
 
-    for _ in range(5):
-        vm.press(*CHORD)
-        t.opened(to_read=False)
-        t.closed()
-    t.locked()
-    attack.switching(t, request)
-    attack.monitors(t, request, t.rounds)
-    all_, own = t.memory()
-    t.check("it stays small", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
-    log = vm.run("journalctl -b -u hale-approve -o cat")
-    print("\n".join(f"        {l}" for l in log.splitlines()))
-    t.check("nothing panicked", "panicked" not in log)
-    t.lawful()
+
+PARTS = (answers, crashes, keyboards.made_up, keyboards.writable, keyboards.late, keyboards.place, locked,
+         attack.switching, attack.monitors)
 
 
 def person(pack, tree, prefix=""):
@@ -308,7 +303,8 @@ def prepare(args, gpu, services):
     pack.folder(args.installed)
     pack.outside(args.demo, "usr/bin/hale-ui-demo")
     pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in "env faildelay unix deny permit localuser succeed_if faillock".split()),
-             "usr/bin/unix_chkpwd", "usr/bin/chmod", "usr/bin/uniq", "usr/lib/systemd/system/sys-kernel-debug.mount", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
+             "usr/bin/unix_chkpwd", "usr/bin/chmod", "usr/bin/cp", "usr/bin/setfacl", "usr/bin/uniq",
+             "usr/lib/systemd/system/sys-kernel-debug.mount", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
     person(pack, args.tree)
     units = "usr/lib/systemd/system"
     for name, text in {"desktop.service": DESKTOP, **services}.items():
@@ -317,7 +313,7 @@ def prepare(args, gpu, services):
         pack.link(f"{units}/multi-user.target.wants/{name}", f"../{name}")
     pack.link(f"{units}/multi-user.target.wants/hale-approve.service", "../hale-approve.service")
     pack.link(f"{units}/sysinit.target.wants/sys-kernel-debug.mount", "../sys-kernel-debug.mount")
-    pack.module("uinput", "usbhid", *GPUS[gpu][2])
+    pack.module("uinput", "uhid", "usbhid", *GPUS[gpu][2])
     return pack
 
 
@@ -362,13 +358,16 @@ def arguments(description, out):
 def main():
     parser = arguments(__doc__, "tests/out/approve-vm")
     parser.add_argument("--examples", required=True)
+    names = [p.__name__ for p in PARTS]
+    parser.add_argument("--only", action="append", choices=names, metavar="PART", help=f"play only this part: {', '.join(names)}")
     args = parser.parse_args()
+    parts = [p for p in PARTS if not args.only or p.__name__ in args.only]
     bad = 0
     for gpu in args.gpus:
         pack = prepare(args, gpu, {"fake-haled.service": HALED})
         for name in ("fake-haled", "inject", "rival"):
             pack.outside(Path(args.examples) / name, f"usr/bin/{name}")
-        bad += boot(args, gpu, pack, play)
+        bad += boot(args, gpu, pack, lambda t: play(t, parts))
     sys.exit(1 if bad else 0)
 
 

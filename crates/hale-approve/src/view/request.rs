@@ -36,8 +36,8 @@ fn page<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -> Node<Msg>
         return headline(
             t("Klavye bulunamadı", "No keyboard found"),
             t(
-                "Burada yalnızca bilgisayara bağlı bir klavye onay verebilir. Bluetooth klavyeler sayılmaz, çünkü tuşları programlardan geçer. Klavye takılmazsa birazdan masaüstüne dönülür.",
-                "Only a keyboard connected to the computer can approve anything here. Bluetooth keyboards do not count, because their keys pass through programs. Without a keyboard the desktop comes back in a moment.",
+                "Burada yalnızca bilgisayara bağlı bir klavye onay verebilir. Bluetooth klavyenin bağlanması birkaç saniye sürebilir: bir tuşuna bas. Programların kullandığı ya da yazabildiği klavyeler sayılmaz. Klavye bulunmazsa birazdan masaüstüne dönülür.",
+                "Only a keyboard connected to the computer can approve anything here. A Bluetooth keyboard may take a few seconds to connect: press one of its keys. Keyboards that programs use or can write to do not count. Without a keyboard the desktop comes back in a moment.",
             ),
             size,
         );

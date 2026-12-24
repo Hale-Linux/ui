@@ -115,7 +115,11 @@ impl Keyboards {
             return true;
         }
         let Ok(device) = Device::open(path) else { return false };
-        if !device.is_keyboard() || (self.physical_only && !device.is_physical()) {
+        if !device.is_keyboard() {
+            return false;
+        }
+        if let Some(why) = device.doubt().filter(|_| self.physical_only) {
+            eprintln!("keyboard: {} does not count: {why}", path.display());
             return false;
         }
         let grabbed = self.grab && device.grab(true).is_ok();

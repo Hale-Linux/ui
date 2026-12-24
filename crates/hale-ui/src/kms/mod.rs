@@ -20,12 +20,14 @@ mod output;
 mod pointer;
 mod seat;
 mod sys;
+mod trust;
 mod uevent;
 mod vt;
 
 use crate::{app::App, engine::Options};
 use std::{io, path::Path, time::Duration};
 
+pub use trust::Doubt;
 pub use uevent::{Uevent, Uevents};
 pub use vt::{active as active_terminal, allow_switching, give_back};
 
@@ -54,7 +56,8 @@ pub struct Setup {
     pub pointer: bool,
     /// Take the keyboards away from all other programs.
     pub grab: bool,
-    /// Listen only to keyboards that really exist, not to those that programs make up.
+    /// Listen only to keyboards with a person's hand behind them, not to those that programs make up or may
+    /// write to: see [`Doubt`].
     pub physical_only: bool,
     /// Leave monitors in the mode they are in, so that they do not go black in between.
     pub keep_mode: bool,

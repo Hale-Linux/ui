@@ -2,7 +2,10 @@
 //!
 //! Used by the [`kms`](super) back end, and on its own by services that only wait for a few keys.
 
-use super::sys;
+use super::{
+    sys,
+    trust::{self, Doubt},
+};
 use rustix::{
     fs::{Mode, OFlags, open},
     io,
@@ -162,12 +165,15 @@ impl Device {
         self.pointer
     }
 
-    /// Whether a person's hand is behind it, as far as the kernel can tell: devices made by programs live
-    /// under `/devices/virtual`. When that cannot be found out the answer is no.
+    /// What speaks against a person's hand behind it. Ask again before something important is taken from its
+    /// keys: who may write to a device can change while it is open.
+    pub fn doubt(&self) -> Option<Doubt> {
+        self.path.file_name().map_or(Some(Doubt::MadeUp), |name| trust::doubt(&self.fd, Path::new(name)))
+    }
+
+    /// Whether a person's hand is behind it, as far as that can be known.
     pub fn is_physical(&self) -> bool {
-        let Some(name) = self.path.file_name() else { return false };
-        let link = fs::canonicalize(Path::new("/sys/class/input").join(name));
-        link.is_ok_and(|p| p.starts_with("/sys/devices") && !p.starts_with("/sys/devices/virtual"))
+        self.doubt().is_none()
     }
 
     /// Takes the device away from every other program, or gives it back.

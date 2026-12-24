@@ -176,8 +176,11 @@ impl Keeper {
             return;
         }
         let Ok(device) = Device::open(&path) else { return };
-        if !device.is_keyboard() || !device.is_physical() {
+        if !device.is_keyboard() {
             return;
+        }
+        if let Some(why) = device.doubt() {
+            return eprintln!("{} does not count: {why}", path.display());
         }
         if let Err(e) = device.only(&keys()) {
             eprintln!("{} sends every key, not only the four: {e}", path.display());
@@ -289,11 +292,14 @@ impl Keeper {
 
     fn pressed(&mut self) {
         let mut complete = false;
-        let mut gone = Vec::new();
+        let (mut gone, mut used) = (Vec::new(), Vec::new());
         for (i, k) in self.keyboards.iter().enumerate() {
             let chord = &mut self.chord;
             let read = k.device.read(|input| match input {
-                Input::Key(code, value) => complete |= chord.key(k.name, code, value),
+                Input::Key(code, value) => {
+                    used.push(k.name);
+                    complete |= chord.key(k.name, code, value);
+                }
                 Input::Dropped => chord.now_held(k.name, &k.device.down()),
             });
             if read.is_err() {
@@ -301,9 +307,26 @@ impl Keeper {
             }
         }
         gone.into_iter().rev().for_each(|i| self.unplugged(i));
-        if complete {
+        if complete && self.honest(&used) {
             self.show();
         }
+    }
+
+    /// Looks once more at the keyboards that the four came from: those that were `used` just now, and those on
+    /// which one is held. Who may write to them can have changed since they were opened, and then they do not
+    /// count any more.
+    fn honest(&mut self, used: &[usize]) -> bool {
+        let mut all = true;
+        for i in (0..self.keyboards.len()).rev() {
+            let k = &self.keyboards[i];
+            let part = used.contains(&k.name) || self.chord.uses(k.name);
+            if let Some(why) = part.then(|| k.device.doubt()).flatten() {
+                eprintln!("{} does not count any more: {why}", k.device.path().display());
+                self.unplugged(i);
+                all = false;
+            }
+        }
+        all || self.chord.is_held()
     }
 
     fn told(&mut self) {
