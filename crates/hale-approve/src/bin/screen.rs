@@ -1,6 +1,6 @@
 //! The approval screen itself. `hale-approve` starts it and watches over it.
 
-use hale_approve::{flow::Flow, system::System, wire::SOCKET};
+use hale_approve::{flow::Flow, rival, system::System, wire::SOCKET};
 use hale_ui::{
     Lang, Mood, Options,
     kms::{self, Setup, Terminal},
@@ -31,6 +31,9 @@ fn main() -> ExitCode {
         keep_mode: true,
         end_when_left: true,
         switch_keys: false,
+        // Otherwise a program could take the screen away before anybody has read it, again and again.
+        stay_in_front: true,
+        evict: Some(rival::end),
         patience: Some(Duration::from_secs(5)),
         ..Setup::default()
     };

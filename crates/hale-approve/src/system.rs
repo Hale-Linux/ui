@@ -2,7 +2,7 @@
 
 use crate::{
     flow::{Msg, Outside},
-    pam,
+    pam, rival,
     wire::{Event, LONGEST, Lines, Order, understand},
 };
 use hale_ui::{Secret, Sender, kms};
@@ -85,6 +85,10 @@ impl Outside for System {
 
     fn account(&self, uid: u32) -> Option<String> {
         pam::account(uid)
+    }
+
+    fn ended(&self) -> Vec<String> {
+        rival::ended()
     }
 
     fn alive(&mut self) {

@@ -27,6 +27,8 @@ DeviceAllow=char-tty rw
 DeviceAllow=char-input rw
 DeviceAllow=char-drm rw
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_TTY_CONFIG CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
+# For a program that keeps the monitors: to find out which one it is, and to end it.
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_KILL
 NoNewPrivileges=yes
 ProtectSystem=strict
 # Where PAM counts wrong passwords, if that is switched on.

@@ -394,6 +394,18 @@ fn a_name_counts_only_when_the_system_service_knows_it() {
     assert!(s.stage.shows("Firefox onayını istiyor.") && s.stage.shows("Programın verdiği gerekçe: "));
 }
 
+#[test]
+fn the_person_hears_which_program_was_in_the_way() {
+    let mut s = Screen::with(&[wifi()]);
+    assert!(!s.stage.shows("ekranı tutuyordu"));
+    s.world.borrow_mut().ended = vec!["/home/deniz/\u{202e}tutan".into()];
+    s.pass(1000.0);
+    assert!(s.stage.shows("Bir program ekranı tutuyordu ve kapatıldı:"));
+    assert!(s.stage.shows("/home/deniz/\u{fffd}tutan") && s.stage.shows("Wi-Fi güç tasarrufu kapatılacak"));
+    s.locked(1000, 1);
+    assert!(s.stage.shows("/home/deniz/\u{fffd}tutan"), "on every page");
+}
+
 fn revealed(uid: u32) -> Value {
     json!({"op": "reveal", "uid": uid})
 }

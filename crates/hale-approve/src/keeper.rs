@@ -9,7 +9,7 @@ use crate::{
     wire::{Lines, Order, SOCKET, is_show},
 };
 use hale_ui::kms::{
-    Uevents, active_terminal,
+    Uevents, active_terminal, allow_switching,
     evdev::{Device, Input},
     give_back,
 };
@@ -65,16 +65,37 @@ impl Default for Setup {
 impl Setup {
     /// Brings the desktop back after everything else has ended: reads the note and follows it.
     pub fn give_back(&self) {
+        // Whatever the note says, and also when there is none: nobody may be locked in.
+        unlock();
         let Ok(note) = fs::read_to_string(&self.note) else { return };
         let _ = fs::remove_file(&self.note);
         let mut numbers = note.split_whitespace().map_while(|n| n.parse::<u16>().ok());
         if let (Some(from), Some(to)) = (numbers.next(), numbers.next()) {
-            back(from, to);
+            back(Some(from).filter(|n| *n != 0), to);
+        }
+    }
+
+    /// Writes down which terminals are involved.
+    fn note(&self, from: Option<u16>, to: u16) {
+        if let Err(e) = fs::write(&self.note, format!("{} {to}\n", from.unwrap_or_default())) {
+            eprintln!("{}: {e}", self.note.display());
         }
     }
 }
 
-fn back(from: u16, to: u16) {
+/// The screen forbids everybody to switch terminals while it is open, and the kernel keeps to that even when
+/// the screen is killed. So this comes first whenever a screen has ended, however it did.
+fn unlock() {
+    match allow_switching() {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => eprintln!("terminals may stay locked: {e}"),
+        _ => {}
+    }
+}
+
+/// Goes back to terminal `to`. When the screen crashed before it named its own terminal, that is whatever is
+/// in front now and was not before.
+fn back(from: Option<u16>, to: u16) {
+    let from = from.or_else(active_terminal).unwrap_or_default();
     if from != to && from != 0 && to != 0 && !give_back(from, to) {
         eprintln!("terminal {to} does not come back to the front");
     }
@@ -323,6 +344,7 @@ impl Keeper {
             return;
         }
         let before = active_terminal().unwrap_or_default();
+        self.setup.note(None, before);
         let child = Command::new(&self.setup.screen)
             .arg("--socket")
             .arg(&self.setup.socket)
@@ -366,9 +388,7 @@ impl Keeper {
         screen.deadline = Instant::now() + self.setup.silence;
         if let Some(own) = own.filter(|n| *n != 0) {
             screen.own = Some(own);
-            if let Err(e) = fs::write(&self.setup.note, format!("{own} {}\n", screen.before)) {
-                eprintln!("{}: {e}", self.setup.note.display());
-            }
+            self.setup.note(screen.own, screen.before);
         }
     }
 
@@ -394,11 +414,8 @@ impl Keeper {
             Ok(status) => eprintln!("the approval screen ended with {status}"),
             Err(e) => eprintln!("the approval screen cannot be waited for: {e}"),
         }
-        // When it crashed before it named its terminal: whatever is in front now and was not before.
-        let own = screen.own.or_else(|| active_terminal().filter(|n| *n != screen.before));
-        if let Some(own) = own {
-            back(own, screen.before);
-        }
+        unlock();
+        back(screen.own, screen.before);
         let _ = fs::remove_file(&self.setup.note);
         // The keys went to the screen alone while it was open.
         for k in &self.keyboards {

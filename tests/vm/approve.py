@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
+import attack
 from initramfs import Pack
 from machine import GPUS, Machine
 
@@ -39,7 +40,7 @@ def request(name, needs, title, minutes=5):
     now = int(time.time() * 1000)
     return {
         "id": name, "hash": f"hash of {name}", "created": now, "expires": now + minutes * 60_000, "uid": 1000,
-        "title": {"tr": title, "en": title}, "needs": needs, "asked": {"who": "Memo", "quote": "deneme"},
+        "title": {"tr": title, "en": title}, "needs": needs, "asked": {"who": "Memo", "known": True, "quote": "deneme"},
         "rows": [{"label": {"tr": "Ne değişecek", "en": "What changes"}, "text": {"tr": "Yalnızca bir deneme.", "en": "Just a test."}}],
         "undo": {"possible": True, "text": {"tr": "Evet.", "en": "Yes."}},
     }
@@ -62,6 +63,8 @@ def speaks(path):
 
 
 class Test:
+    rounds = 20
+
     def __init__(self, vm, out, name):
         self.vm, self.out, self.name = vm, out, name
         self.bad = 0
@@ -125,6 +128,22 @@ class Test:
         """What the screen said since the last call, without its greetings."""
         lines = [l.split(" ", 1)[1] for l in self.vm.run("cat /run/heard; : > /run/heard").splitlines() if " {" in l]
         return [o for o in map(json.loads, lines) if o["op"] != "subscribe"]
+
+    def locked(self):
+        """The session is locked: only a number is shown until the password was right."""
+        self.offer(request("five", "hold", "Kilit arkasında"))
+        self.vm.run("echo 'lock 1000' > /run/commands")
+        self.vm.press(*CHORD)
+        self.opened()
+        self.shot("12-locked")
+        self.vm.write(PASSWORD)
+        self.vm.press("ret")
+        self.until("the password opens it", lambda: '"reveal"' in self.vm.run("cat /run/heard"))
+        self.shot("13-unlocked", settle=1.5)
+        self.check("the password only reveals", self.heard() == [{"op": "reveal", "uid": 1000}])
+        self.vm.press("esc")
+        self.closed()
+        self.check("then it is a request like any other", self.heard() == [{"op": "refuse", "id": "five"}])
 
     def lawful(self):
         """What SELinux had against the programs of Hale."""
@@ -212,11 +231,13 @@ def play(t):
     t.shot("9-desktop")
     vm.press("tab")
     t.check("after a crash", t.terminal() == "tty1")
+    attack.free(t, "after a crash")
     vm.press(*CHORD)
     t.check("and it opens again", t.opened())
     vm.run(f"kill -STOP {t.screen()}")
     t.closed(40)
     t.check("when it hangs", t.terminal() == "tty1")
+    attack.free(t, "after it hung")
     vm.press(*CHORD)
     t.opened()
     old = t.keeper()
@@ -224,10 +245,20 @@ def play(t):
     t.closed()
     t.watches(old)
     t.check("when both are killed at once", t.terminal() == "tty1")
+    attack.free(t, "after both were killed")
+    vm.press(*CHORD)
+    t.opened()
+    old = t.keeper()
+    vm.run(f"kill -9 {old}")
+    t.closed()
+    t.watches(old)
+    t.check("when only the service is killed", t.terminal() == "tty1")
+    attack.free(t, "after the service was killed")
     vm.press(*CHORD)
     t.opened()
     vm.run("systemctl stop hale-approve", 40)
     t.check("when the service is stopped", t.terminal() == "tty1" and not t.screen())
+    attack.free(t, "while the service does not run")
     vm.run("systemctl start hale-approve")
     t.watches()
 
@@ -246,6 +277,9 @@ def play(t):
         vm.press(*CHORD)
         t.opened(to_read=False)
         t.closed()
+    t.locked()
+    attack.switching(t, request)
+    attack.monitors(t, request, t.rounds)
     all_, own = t.memory()
     t.check("it stays small", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
     log = vm.run("journalctl -b -u hale-approve -o cat")
@@ -274,7 +308,7 @@ def prepare(args, gpu, services):
     pack.folder(args.installed)
     pack.outside(args.demo, "usr/bin/hale-ui-demo")
     pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in "env faildelay unix deny permit localuser succeed_if faillock".split()),
-             "usr/bin/unix_chkpwd", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
+             "usr/bin/unix_chkpwd", "usr/bin/chmod", "usr/bin/uniq", "usr/lib/systemd/system/sys-kernel-debug.mount", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
     person(pack, args.tree)
     units = "usr/lib/systemd/system"
     for name, text in {"desktop.service": DESKTOP, **services}.items():
@@ -282,6 +316,7 @@ def prepare(args, gpu, services):
             pack.text(f"{units}/{name}", text)
         pack.link(f"{units}/multi-user.target.wants/{name}", f"../{name}")
     pack.link(f"{units}/multi-user.target.wants/hale-approve.service", "../hale-approve.service")
+    pack.link(f"{units}/sysinit.target.wants/sys-kernel-debug.mount", "../sys-kernel-debug.mount")
     pack.module("uinput", "usbhid", *GPUS[gpu][2])
     return pack
 
@@ -331,7 +366,7 @@ def main():
     bad = 0
     for gpu in args.gpus:
         pack = prepare(args, gpu, {"fake-haled.service": HALED})
-        for name in ("fake-haled", "inject"):
+        for name in ("fake-haled", "inject", "rival"):
             pack.outside(Path(args.examples) / name, f"usr/bin/{name}")
         bad += boot(args, gpu, pack, play)
     sys.exit(1 if bad else 0)

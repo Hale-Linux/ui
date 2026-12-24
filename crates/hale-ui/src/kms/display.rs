@@ -5,12 +5,21 @@ use rustix::io::write;
 use std::{
     io,
     mem::take,
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread::JoinHandle,
+    thread::{JoinHandle, sleep},
+    time::{Duration, Instant},
 };
+
+/// How long the program from before has to let go of a monitor by itself, …
+const LET_GO: Duration = Duration::from_millis(300);
+/// … how often it is looked for after that, …
+const LOOK: Duration = Duration::from_millis(150);
+/// … and when it is given up.
+const GIVE_UP: Duration = Duration::from_secs(2);
 
 /// The monitors and the terminal. Dropping it gives them back without a flash of text in between.
 pub(super) struct Display {
@@ -19,6 +28,8 @@ pub(super) struct Display {
     pub on: Vec<usize>,
     pub cards: Vec<Card>,
     pub vt: Option<Vt>,
+    /// Deals with a program that keeps the monitors, see [`Setup::evict`](super::Setup::evict).
+    pub evict: Option<fn(&Path)>,
     // Last, because the kernel asks by signal whether the terminal may be switched.
     signals: Option<sys::Signals>,
 }
@@ -36,7 +47,7 @@ pub(super) struct Picture {
 
 impl Display {
     pub fn new(vt: Option<Vt>, signals: sys::Signals) -> Self {
-        Self { outputs: Vec::new(), on: Vec::new(), cards: Vec::new(), vt, signals: Some(signals) }
+        Self { outputs: Vec::new(), on: Vec::new(), cards: Vec::new(), vt, evict: None, signals: Some(signals) }
     }
 
     pub fn signals(&self) -> &sys::Signals {
@@ -49,6 +60,7 @@ impl Display {
         let mut signals = self.signals.take().expect("this is the very end");
         signals.only_terminal();
         let mut vt = self.vt.take();
+        vt.iter_mut().for_each(Vt::unlock);
         let stop = Arc::new(AtomicBool::new(false));
         let helper = vt.as_ref().map(|vt| vt.stand_aside(signals.bell(), stop.clone())).transpose();
         let helper = helper.unwrap_or_else(|e| {
@@ -69,6 +81,22 @@ impl Display {
         self.on.clear();
     }
 
+    /// Becomes the one program that may draw on a card.
+    fn claim(&self, card: &Card) -> io::Result<()> {
+        let start = Instant::now();
+        let mut next = LET_GO;
+        loop {
+            let Err(e) = card.take() else { return Ok(()) };
+            let waited = start.elapsed();
+            let Some(evict) = self.evict.filter(|_| is_held(&e) && waited < GIVE_UP) else { return Err(e) };
+            if waited >= next {
+                evict(card.path());
+                next = waited + LOOK;
+            }
+            sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Opens the cards and lights up every monitor. Without `at_once`, those that are on already change
     /// when the first picture is ready.
     pub fn light(&mut self, keep: bool, forced: Option<f32>, at_once: bool) -> io::Result<()> {
@@ -76,7 +104,7 @@ impl Display {
         self.cards = Card::all();
         let mut last = io::Error::from(io::ErrorKind::NotFound);
         for (i, card) in self.cards.iter().enumerate() {
-            if let Err(e) = card.take() {
+            if let Err(e) = self.claim(card) {
                 last = e;
                 continue;
             }
@@ -98,6 +126,11 @@ impl Display {
         }
         if self.outputs.is_empty() { Err(last) } else { Ok(()) }
     }
+}
+
+/// Whether an error means that another program has the monitors.
+pub(super) fn is_held(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::ResourceBusy
 }
 
 impl Drop for Picture {

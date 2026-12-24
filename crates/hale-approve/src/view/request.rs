@@ -11,8 +11,27 @@ use hale_ui::{Text, prelude::*};
 /// Sizes of a title, from the largest down.
 const TITLES: [f32; 5] = [62.0, 44.0, 32.0, 26.0, 22.0];
 
-/// What it is about, with a title of this size.
+/// What it is about, with a title of this size. Above it stands which program was in the way, if one was.
 pub(super) fn left<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -> Node<Msg> {
+    let ended = flow.outside.ended();
+    if ended.is_empty() {
+        return page(flow, env, size);
+    }
+    let what = match ended.len() {
+        1 => t(
+            "Bir program ekranı tutuyordu ve kapatıldı:",
+            "A program was holding on to the screen and has been closed:",
+        ),
+        _ => t(
+            "Birkaç program ekranı tutuyordu ve kapatıldı:",
+            "Some programs were holding on to the screen and have been closed:",
+        ),
+    };
+    let notice = col![text(what).size(env.pick(14.0, 16.0)).strong(), exactly(env, &ended.join("\n"))].gap(6.0);
+    col![notice.width(FILL), page(flow, env, size).width(FILL).height(FILL)].gap(env.pick(16.0, 28.0))
+}
+
+fn page<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -> Node<Msg> {
     if !env.keyboard {
         return headline(
             t("Klavye bulunamadı", "No keyboard found"),
@@ -32,7 +51,7 @@ pub(super) fn left<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -
             };
             let detail = t(
                 "Ekranın kilitli. Ne istendiği, parolanı yazınca burada görünür.",
-                "Your screen is locked. Type your password to see here what was asked.",
+                "Your screen is locked. Type your password to see what was asked.",
             );
             headline(count, detail, size)
         }

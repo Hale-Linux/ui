@@ -36,6 +36,8 @@ pub trait Outside {
     fn clock(&self, at: i64) -> (u8, u8);
     /// The name of an account.
     fn account(&self, uid: u32) -> Option<String>;
+    /// Programs that had to be ended because they kept the monitors.
+    fn ended(&self) -> Vec<String>;
     /// Called every second: the screen still works.
     fn alive(&mut self);
     /// The screen is about to close.

@@ -11,6 +11,7 @@
 //! * [`page`]: what the screen can show
 //! * [`view`]: how that looks
 //! * [`wire`]: the lines to and from the system service
+//! * [`rival`]: a program that keeps the monitors to itself
 //! * [`system`]: clock, password check and the socket
 //! * [`pam`]: the password check itself
 
@@ -20,6 +21,7 @@ pub mod keeper;
 pub mod page;
 pub mod pam;
 pub mod plain;
+pub mod rival;
 pub mod system;
 pub mod view;
 pub mod wire;

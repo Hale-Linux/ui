@@ -24,10 +24,10 @@ mod uevent;
 mod vt;
 
 use crate::{app::App, engine::Options};
-use std::{io, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 pub use uevent::{Uevent, Uevents};
-pub use vt::{active as active_terminal, give_back};
+pub use vt::{active as active_terminal, allow_switching, give_back};
 
 /// Which virtual terminal the program runs on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,6 +63,15 @@ pub struct Setup {
     pub end_when_left: bool,
     /// Ctrl+Alt+F1 to F12 switch terminals.
     pub switch_keys: bool,
+    /// Nobody can switch to another terminal before the program ends, no key and no other program. This lock
+    /// outlives a program that is killed, so only a program that is watched over may ask for it: see
+    /// [`allow_switching`].
+    pub stay_in_front: bool,
+    /// Called with the path of a display device when another program still holds its monitors 300 ms after
+    /// the terminal is ours, and then again and again for two seconds: whoever may open the device can take
+    /// them in the moment between two terminals. This is the place to end that program. When it does not
+    /// help, [`run`] returns the error at once. `None`: only wait, for as long as `patience`.
+    pub evict: Option<fn(&Path)>,
     /// How long to wait for a display, for instance while its driver is still loading. `None`: for ever.
     pub patience: Option<Duration>,
     /// Switch the monitors off after so long without a touch. The next key only switches them on.
@@ -83,6 +92,8 @@ impl Default for Setup {
             keep_mode: false,
             end_when_left: false,
             switch_keys: true,
+            stay_in_front: false,
+            evict: None,
             patience: Some(Duration::from_secs(20)),
             sleep_after: None,
             scale: None,

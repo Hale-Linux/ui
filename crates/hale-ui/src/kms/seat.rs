@@ -3,7 +3,7 @@
 use super::{
     LEFT, STOPPED, Setup, Terminal,
     card::Card,
-    display::Display,
+    display::{self, Display},
     evdev,
     keys::{Keyboards, Wish},
     output::Output,
@@ -63,17 +63,19 @@ impl<A: App> Seat<A> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the keyboard layouts of xkb are missing"))?;
         (keyboards.grab, keyboards.physical_only) = (setup.grab, setup.physical_only);
         let vt = match setup.terminal {
-            Terminal::New => Some(Vt::take(None)?),
-            Terminal::Number(n) => Some(Vt::take(Some(n))?),
+            Terminal::New => Some(Vt::take(None, setup.stay_in_front)?),
+            Terminal::Number(n) => Some(Vt::take(Some(n), setup.stay_in_front)?),
             Terminal::None => None,
         };
         let mut display = Display::new(vt, signals);
+        display.evict = setup.evict;
         let start = Instant::now();
         while let Err(e) = display.light(setup.keep_mode, setup.scale, false) {
             if display.signals().take() & sys::END != 0 {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            if setup.patience.is_some_and(|p| start.elapsed() > p) {
+            let stuck = setup.evict.is_some() && display::is_held(&e);
+            if stuck || setup.patience.is_some_and(|p| start.elapsed() > p) {
                 return Err(e);
             }
             wait(&mut [PollFd::new(display.signals().bell(), PollFlags::IN)], Duration::from_millis(150));
@@ -388,7 +390,10 @@ impl<A: App> Seat<A> {
         if got & sys::END != 0 {
             return Ok(Some(STOPPED));
         }
-        if got & sys::RELEASE != 0 {
+        if let Some(vt) = self.display.vt.as_ref().filter(|vt| vt.stays() && got & sys::RELEASE != 0) {
+            // Somebody asked before the lock was there.
+            vt.refuse_leave();
+        } else if got & sys::RELEASE != 0 {
             let mut out = Vec::new();
             self.keyboards.close_all(&mut out);
             #[cfg(feature = "pointer")]

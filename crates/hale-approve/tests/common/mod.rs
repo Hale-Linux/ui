@@ -20,6 +20,7 @@ pub struct World {
     pub checks: Vec<(u32, String, String)>,
     pub now: i64,
     pub deaf: bool,
+    pub ended: Vec<String>,
     pub alive: u32,
     pub left: bool,
 }
@@ -52,6 +53,10 @@ impl Outside for Fake {
 
     fn account(&self, uid: u32) -> Option<String> {
         (uid == 1000).then(|| "deniz".to_owned())
+    }
+
+    fn ended(&self) -> Vec<String> {
+        self.0.borrow().ended.clone()
     }
 
     fn alive(&mut self) {
