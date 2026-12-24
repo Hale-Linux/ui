@@ -116,8 +116,9 @@ texts nobody translated stay English, and tests can ask for them.
 The feature `portrait` reads pictures that come from people.
 
 Colours, sizes and times are generated from `crates/hale-ui/tokens.json`, a copy of the file in `brand`;
-`make tokens` takes over a new version. The embedded fonts are subsets of Inter, Schibsted Grotesk and
-JetBrains Mono (SIL Open Font License, see `crates/hale-ui/fonts`), made by `scripts/fonts.sh`.
+`make tokens` takes over a new version, and `make check` fails while a `brand` beside this repository has another
+one. The embedded fonts are subsets of Inter, Schibsted Grotesk and JetBrains Mono (SIL Open Font License, see
+`crates/hale-ui/fonts`), made by `scripts/fonts.sh`.
 
 ## Licence
 

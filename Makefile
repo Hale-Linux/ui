@@ -16,12 +16,13 @@ build:
 	cd $(CARGO_TARGET_DIR)/release && install -m 755 $(PROGRAMS) $(CURDIR)/build/
 
 check:
+	@# Only when the brand lies beside this repository. With old colours a screen no longer fits the rest of Hale.
+	@if [ -f $(BRAND)/tokens.json ] && ! cmp -s $(BRAND)/tokens.json crates/hale-ui/tokens.json; then \
+		echo "crates/hale-ui/tokens.json is not the file in $(BRAND) any more: run 'make tokens'"; exit 1; fi
 	$(CARGO) fmt --all --check
 	$(CARGO) clippy --locked --workspace --all-targets --all-features -- -D warnings
 	$(CARGO) test --locked --workspace --all-features
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked --workspace --all-features --no-deps
-	@if [ -f $(BRAND)/tokens.json ] && ! cmp -s $(BRAND)/tokens.json crates/hale-ui/tokens.json; then \
-		echo "note: $(BRAND)/tokens.json has changed, run 'make tokens'"; fi
 
 # Shows the demo on a real kernel in QEMU: make vm TREE=/path/to/an/unpacked/image
 vm: build
