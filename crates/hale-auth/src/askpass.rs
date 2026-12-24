@@ -95,6 +95,20 @@ fn page(prompt: &str, wish: Wish, asker: Option<&Asker>) -> (Page, Question, boo
             password: false,
         };
         visible = true;
+    } else if let Some(key) = between(&text, "Allow use of key ", "?") {
+        what = t("Bir SSH anahtarı kullanılacak", "An SSH key will be used");
+        note = None;
+        why = Words::default();
+        fact(t("Anahtar", "Key"), key);
+        fact(
+            t("Parmak izi", "Fingerprint"),
+            text.split("fingerprint ").nth(1).unwrap_or_default().trim_end_matches('.'),
+        );
+    } else if let Some(key) = text.strip_prefix("Confirm user presence for key ") {
+        what = t("Güvenlik anahtarına dokun", "Touch the security key");
+        note = None;
+        why = Words::default();
+        fact(t("Anahtar", "Key"), key);
     } else {
         what = if text.is_empty() { t("Bir parola isteniyor", "A password is asked for") } else { same(text.clone()) };
         note = None;

@@ -126,7 +126,7 @@ fn answer(s: &Screen, env: &Env) -> Node<Msg> {
         s.question.words.clone()
     };
     // A thin space keeps the first letter away from the caret.
-    let placeholder = t(format!("\u{2005}{}", placeholder.tr), format!("\u{2005}{}", placeholder.en));
+    let placeholder = t(format!("\u{a0}{}", placeholder.tr), format!("\u{a0}{}", placeholder.en));
     let rests = s.is_busy() && s.typed.is_empty();
     let input: Node<Msg> = if naming {
         let f = field("answer", "", s.name.clone(), Msg::Named).limit(255).placeholder(placeholder);

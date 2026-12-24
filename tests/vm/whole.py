@@ -16,8 +16,11 @@ import time
 from pathlib import Path
 
 from initramfs import SHELL, Pack
-from login import PASSWORD, Test, enter
+from login import Test, enter
 from machine import Machine
+
+# These have the same keys in an American and a Turkish layout.
+PASSWORD, WRONG = "parola4711", "bozuk99"
 
 INIT = """#!/usr/bin/bash
 export PATH=/usr/bin:/usr/sbin
@@ -29,6 +32,7 @@ mount -t overlay -o lowerdir=/ro,upperdir=/rw/up,workdir=/rw/work system /new
 cp -a /put/. /new/
 cat /passwd >>/new/etc/passwd; cat /shadow >>/new/etc/shadow; cat /group >>/new/etc/group
 sed -i 's/^wheel:x:10:.*/wheel:x:10:deniz/' /new/etc/group; chmod 0 /new/etc/shadow
+mkdir -p /new/var/home /new/var/lib /new/etc/skel/.config; printf '[Daemon]\\nAutolock=false\\n' >/new/etc/skel/.config/kscreenlockerrc
 for p in deniz:1000 zeynep:1001; do cp -a /new/etc/skel /new/var/home/${p%:*}; chown -R ${p#*:}:${p#*:} /new/var/home/${p%:*}; done
 chmod 4755 /new/usr/bin/{sudo,pkexec,unix_chkpwd}; chown 970:970 /new/var/lib/greetd; chown 973:973 /new/var/lib/plasmalogin
 ln -sfn /usr/lib/systemd/system/greetd.service /new/etc/systemd/system/display-manager.service
@@ -48,7 +52,7 @@ StandardError=tty
 TTYPath=/dev/ttyS1
 Restart=always
 """
-AS = "systemd-run --user --machine=deniz@ --quiet --collect "
+AS = "setpriv --reuid=1000 --regid=1000 --init-groups env XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --quiet --collect "
 
 
 def pack_all(args, work):
@@ -81,11 +85,6 @@ def write(pack, target):
             pack._entry(out, number, name, *files[name])
         pack._entry(out, 0, "TRAILER!!!", 0, b"")
     return target
-
-
-def user(vm, command, seconds=60):
-    """Runs a command in the person's session, as if they had started it from a terminal."""
-    return vm.run(f"{AS} --pipe --wait {command} 2>&1; true", seconds)
 
 
 def windows(vm):
@@ -121,7 +120,7 @@ def questions(t):
     vm.run(f"{AS} --unit=one sh -c 'pkexec id -u > /tmp/one 2>&1; echo rc=$? >> /tmp/one'")
     window_comes(t)
     t.shot("22-pkexec")
-    vm.write("yanlis")
+    vm.write(WRONG)
     t.quiet()
     vm.press("ret")
     time.sleep(8)
@@ -171,7 +170,7 @@ def questions(t):
     t.until("sudo runs", lambda: "rc=" in vm.run("cat /tmp/five; true"), 60)
     t.check("sudo -A takes the password from the window", vm.run("cat /tmp/five").split() == ["0", "rc=0"], vm.run("cat /tmp/five"))
     everything = t.log() + vm.run("cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\\0' ' '; true", 120)
-    found = [p for p in (PASSWORD, "yanlis") if p in everything]
+    found = [p for p in (PASSWORD, WRONG) if p in everything]
     t.check("no password in a journal, an argument or an environment", not found, str(found))
 
 

@@ -196,4 +196,20 @@ fn it_looks_as_it_should_on_other_screens() {
     check(&pick(&["04", "09"]), Lang::Tr, (800, 600, 1.0));
     check(&pick(&["04"]), Lang::Tr, (1080, 1920, 1.25));
     check(&pick(&["04"]), Lang::Tr, (3440, 1440, 1.0));
+    check(&pick(&["04", "07", "13"]), Lang::Tr, (1024, 768, 1.0));
+    check(&pick(&["04"]), Lang::En, (3840, 2160, 2.0));
+}
+
+/// Draws every state at the sizes that people have, only for looking at them.
+#[test]
+fn all_of_them_for_looking() {
+    let Some(out) = out().filter(|_| std::env::var_os("HALE_UI_ALL").is_some()) else { return };
+    for lang in [Lang::Tr, Lang::En] {
+        for size in [(1024, 768, 1.0), (1920, 1080, 1.0), (3840, 2160, 2.0)] {
+            for state in STATES {
+                let name = format!("{}-{}-{}.png", state.0, size.0, lang.code());
+                draw(state, lang, size).stage.save(out.join(name)).unwrap();
+            }
+        }
+    }
 }

@@ -177,7 +177,7 @@ fn answer(w: &Window, env: &Env, on: bool, weight: f32) -> Node<Msg> {
         w.question.words.clone()
     };
     // A thin space keeps the first letter away from the caret.
-    let placeholder = t(format!("\u{2005}{}", placeholder.tr), format!("\u{2005}{}", placeholder.en));
+    let placeholder = t(format!("\u{a0}{}", placeholder.tr), format!("\u{a0}{}", placeholder.en));
     let rests = w.is_busy() || w.step == Step::Over;
     let mut parts = Vec::new();
     if w.page.no_answer {

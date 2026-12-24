@@ -4,7 +4,6 @@ mod common;
 
 use common::*;
 use hale_auth::{
-    actions::Fact,
     asker::Asker,
     askpass::{self, Wish},
     helper::Heard,
@@ -173,7 +172,13 @@ const QUESTIONS: &[(&str, &str, Wish, &str)] = &[
         Wish::Answer,
         "ssh depo",
     ),
-    ("24-ssh-yes", "Allow use of key /home/deniz/.ssh/id_ed25519?", Wish::Consent, "ssh-agent -D"),
+    (
+        "24-ssh-yes",
+        "Allow use of key deniz@masa?\nKey fingerprint SHA256:uNiVztksCsDhcc0u9e8BrMUXVD41uW1Qx9Rk0nQVvJk.",
+        Wish::Consent,
+        "ssh-agent -D",
+    ),
+    ("25-ssh-touch", "Confirm user presence for key ED25519-SK deniz@masa", Wish::Notice, "ssh depo"),
 ];
 
 /// A folder for looking at pictures: `make pictures` sets it.
@@ -239,17 +244,14 @@ fn all_of_them_for_looking() {
     if out().is_none() || std::env::var_os("HALE_UI_ALL").is_none() {
         return;
     }
-    let (night, all_) = (Mood::Night, std::env::var_os("HALE_UI_ACCEPT"));
-    assert!(all_.is_none(), "these are not kept");
     for lang in [Lang::Tr, Lang::En] {
         for size in [(1024, 768, 1.0), (1920, 1080, 1.0), (3840, 2160, 2.0)] {
             for (name, make) in STATES {
-                make(lang, night, size)
+                make(lang, Mood::Night, size)
                     .stage
                     .save(out().unwrap().join(format!("{name}-{}-{}.png", size.0, lang.code())))
                     .unwrap();
             }
         }
     }
-    let _ = Fact { name: same(""), value: String::new(), code: false };
 }
