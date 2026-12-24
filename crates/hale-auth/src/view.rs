@@ -30,7 +30,8 @@ pub(crate) fn view(w: &Window, env: &Env) -> Node<Msg> {
     // The line is a little below the middle, so that the sheet above it is in the middle.
     let ground = (env.height * if env.height >= 860.0 { 0.64 } else { 0.68 }).round();
     let sheet = stack([sheet(w, env, wide, ground)]).width(wide).at(Align::Center, Align::End);
-    let above = stack([sheet]).width(FILL).height(ground).shift(0.0, (1.0 - up) * 24.0).opacity(up);
+    // What fades is as large as the screen: the shadow of the sheet reaches below the line.
+    let above = stack([stack([sheet]).width(FILL).height(ground)]).fill().shift(0.0, (1.0 - up) * 24.0).opacity(up);
     stack([dark, above]).fill()
 }
 
