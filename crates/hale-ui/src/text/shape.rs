@@ -60,6 +60,8 @@ pub(crate) struct Shaped {
     pub width: f32,
     pub height: f32,
     pub lines: u16,
+    /// A line ends inside a word, because the word is wider than the room.
+    pub broken: bool,
     /// Baseline of the first line.
     pub baseline: f32,
     /// Byte offset and x of every place a caret can stand (first line only).
@@ -230,6 +232,7 @@ impl Shaper {
                 to
             };
             let last = lines.len() + 1 == usize::from(key.lines) && end < clusters.len();
+            out.broken |= !last && end < clusters.len() && !clusters[end].breaks;
             let mut visible = from..end;
             while visible.end > visible.start && clusters[visible.end - 1].space {
                 visible.end -= 1;
@@ -418,6 +421,7 @@ mod tests {
         assert!(two.lines >= 2 && two.width <= 200.5, "{} lines, {} wide", two.lines, two.width);
         let path = s.shape(&mut fonts, key("/etc/NetworkManager/conf.d/90-wifi-guc.conf", 90));
         assert!(path.lines >= 3 && path.width <= 90.5);
+        assert!(path.broken && !one.broken && !two.broken);
         let kept: usize = path.glyphs.len();
         assert_eq!(kept, "/etc/NetworkManager/conf.d/90-wifi-guc.conf".len(), "no letter is lost");
     }

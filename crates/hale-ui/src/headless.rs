@@ -10,6 +10,7 @@ use crate::{
     geom::Px,
     input::{Code, Event, Key, Mods, Press},
     look::Design,
+    text::FontFile,
 };
 use std::{
     fs::File,
@@ -94,6 +95,18 @@ impl<A: App> Stage<A> {
         let zoom = design.as_ref().map_or(1.0, |d| d.zoom(room, (smallest.0 as f32, smallest.1 as f32)));
         self.engine.resize(0, self.width, self.height, self.scale * zoom);
         self.engine.follow(design);
+        self.settle();
+    }
+
+    /// Sets every text in JetBrains Mono, as a design with that font does. Its letters are wider than those of
+    /// Hale's own fonts, and it is part of hale-ui, so that a picture looks the same on every computer.
+    pub fn follow_mono(&mut self) {
+        let file = |bold: bool| {
+            let name = if bold { "JetBrainsMono-Bold.otf" } else { "JetBrainsMono-Regular.otf" };
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(name);
+            Some(FontFile { path, index: 0, weight: None })
+        };
+        self.engine.set_faces(&[false, false, true, true, false, false, true].map(file));
         self.settle();
     }
 
@@ -213,6 +226,12 @@ impl<A: App> Stage<A> {
     /// Every text on the page.
     pub fn words(&self) -> &[String] {
         &self.engine.studio.words
+    }
+
+    /// The texts with a line that ends inside a word: their room is too narrow for the word. A path may do
+    /// that, the name of a button may not.
+    pub fn broken(&self) -> &[String] {
+        &self.engine.studio.broken
     }
 
     /// Whether a text can be read somewhere on the page.
@@ -356,6 +375,26 @@ mod tests {
         }
 
         fn update(&mut self, (): (), _: &mut Cx<()>) {}
+    }
+
+    struct Narrow;
+
+    impl App for Narrow {
+        type Msg = ();
+
+        fn view(&self, _: &Env) -> Node<()> {
+            column([text("Güncellemeler").width(110.0), text("iki kısa sözcük").width(110.0)]).fill()
+        }
+
+        fn update(&mut self, (): (), _: &mut Cx<()>) {}
+    }
+
+    #[test]
+    fn a_word_that_breaks_in_wide_letters_is_named() {
+        let mut stage = Stage::new(Narrow, 300, 200, 1.0, Options::default());
+        assert_eq!(stage.broken(), [""; 0]);
+        stage.follow_mono();
+        assert_eq!(stage.broken(), ["Güncellemeler"]);
     }
 
     #[test]

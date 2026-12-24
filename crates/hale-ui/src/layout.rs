@@ -369,8 +369,13 @@ impl Layouter<'_> {
             figures: spec.figures,
             lang,
         };
-        self.studio.words.push(key.spans.iter().map(|s| s.0.as_str()).collect());
-        self.studio.shaper.shape(&mut self.studio.fonts, key)
+        let words: String = key.spans.iter().map(|s| s.0.as_str()).collect();
+        let text = self.studio.shaper.shape(&mut self.studio.fonts, key);
+        if text.broken {
+            self.studio.broken.push(words.clone());
+        }
+        self.studio.words.push(words);
+        text
     }
 
     fn edit<M>(&mut self, spec: &EditSpec<M>) -> (Rc<Shaped>, bool) {

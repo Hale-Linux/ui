@@ -118,6 +118,8 @@ pub(crate) struct Studio {
     pub icons: Icons,
     /// Every text on the page, for tests and for reading aloud.
     pub words: Vec<String>,
+    /// Those of them with a line that ends inside a word.
+    pub broken: Vec<String>,
     layers: Vec<Vec<u32>>,
     rows: Vec<u32>,
 }
@@ -130,6 +132,7 @@ impl Studio {
             glyphs: Glyphs::new(),
             icons: Icons::new(),
             words: Vec::new(),
+            broken: Vec::new(),
             layers: Vec::new(),
             rows: Vec::new(),
         }

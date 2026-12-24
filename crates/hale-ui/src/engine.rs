@@ -271,6 +271,7 @@ impl<A: App> Engine<A> {
         self.env.scale = scale;
         self.env.next.set(f64::INFINITY);
         self.studio.words.clear();
+        self.studio.broken.clear();
         let node = self.app.view(&self.env);
         let laid =
             Layouter { env: &self.env, studio: &mut self.studio, ui: &self.ui }.node(node, Room::exact(w, h), Id(1));

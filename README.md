@@ -85,7 +85,8 @@ changes (inotify), nobody asks for it again and again.
 * A file that is missing or broken means Hale's own design, and a single value that makes no sense the one of
   the tokens. Numbers are brought into their limits. Colours are moved until words have a contrast of 4.5.
 * `Env::palette` has the colours in use. `Mood::palette` and `tokens` always are Hale's own.
-* `Stage::follow` gives a test the text of a `look.json`.
+* `Stage::follow` gives a test the text of a `look.json`, `Stage::follow_mono` wide letters, and
+  `Stage::broken` names the texts whose room is too narrow for a word.
 
 The approval screen, the login screen, the installer and the password window never read the file, and the
 colours of an approval never change: programs of the person can write that file, and what asks for a decision
