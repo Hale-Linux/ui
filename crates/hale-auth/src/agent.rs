@@ -5,6 +5,7 @@ use crate::{
     bus::{BUS, Bus, Kind, Message, Value},
     order::{Order, Outcome, Waiting},
 };
+use hale_ui::Lang;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     collections::VecDeque,
@@ -36,6 +37,16 @@ pub struct Setup {
     pub session: Option<String>,
     /// The language as polkit wants it, such as `tr_TR.UTF-8`.
     pub locale: String,
+}
+
+/// The locale for the sentences of polkit, which stand beside those of the window: the one of the session, unless
+/// that has another language. polkit wants one that the system has, and the `tr` of `LANGUAGE` is none.
+pub fn locale(window: Lang, session: Option<String>) -> String {
+    let fits = session.filter(|name| Lang::from_locale(name) == window);
+    fits.unwrap_or_else(|| match window {
+        Lang::Tr => "tr_TR.UTF-8".into(),
+        Lang::En => "en_US.UTF-8".into(),
+    })
 }
 
 struct Question {

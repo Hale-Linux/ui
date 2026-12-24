@@ -18,20 +18,17 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Picks the language for a locale name such as `tr_TR.UTF-8`.
+    /// Picks the language for a locale name such as `tr_TR.UTF-8`. `trv_TW` is not Turkish.
     pub fn from_locale(name: &str) -> Self {
-        if name.to_ascii_lowercase().starts_with("tr") { Lang::Tr } else { Lang::En }
+        if name == "tr" || name.starts_with("tr_") { Lang::Tr } else { Lang::En }
     }
 
-    /// Reads the language of the running program, then of the system. Turkish when neither says.
+    /// Reads the language of the running program, then of the system. English when neither says.
+    ///
+    /// This is the rule of `internal/text` in `core`: a window, the service behind it and a terminal have to
+    /// speak the same language.
     pub fn detect() -> Self {
-        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-            match std::env::var(key) {
-                Ok(v) if !v.is_empty() && v != "C" && v != "C.UTF-8" && v != "POSIX" => return Self::from_locale(&v),
-                _ => {}
-            }
-        }
-        Self::of_settings().unwrap_or_default()
+        Self::said(|name| std::env::var(name).ok()).or_else(Self::of_settings).unwrap_or(Lang::En)
     }
 
     /// The language of the system first, then of the running program. For services that start with the
@@ -45,7 +42,22 @@ impl Lang {
     }
 
     fn in_settings(text: &str) -> Option<Self> {
-        text.lines().find_map(|l| l.strip_prefix("LANG=").map(|v| Self::from_locale(v.trim_matches('"'))))
+        Self::said(|name| {
+            let value = text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?;
+            Some(value.trim_matches('"').to_owned())
+        })
+    }
+
+    /// As gettext does it: `LANGUAGE` is a list, and it only counts beside a real locale. KDE's settings write
+    /// the language somebody chose there and leave `LANG` as it was.
+    fn said(value: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let set = |name| value(name).filter(|v| !v.is_empty());
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set)?;
+        if locale == "C" || locale == "POSIX" || locale.starts_with("C.") {
+            return Some(Lang::En);
+        }
+        let first = set("LANGUAGE").unwrap_or(locale);
+        Some(Self::from_locale(first.split(':').next().unwrap_or_default()))
     }
 
     /// The code used in contracts, `tr` or `en`.
@@ -206,10 +218,36 @@ pub fn date(day: u8, month: u8, weekday: u8) -> Words {
 mod tests {
     use super::*;
 
+    /// The table of `internal/text` in `core`: the services and the windows of Hale have to agree.
+    #[test]
+    fn a_window_speaks_the_language_of_the_desktop_around_it() {
+        type Set<'a> = &'a [(&'a str, &'a str)];
+        let cases: &[(&str, Set, Lang)] = &[
+            ("nothing set", &[], Lang::En),
+            ("turkish", &[("LANG", "tr_TR.UTF-8")], Lang::Tr),
+            ("short form", &[("LANG", "tr")], Lang::Tr),
+            ("another language that starts alike", &[("LANG", "trv_TW.UTF-8")], Lang::En),
+            ("messages win over LANG", &[("LANG", "en_US.UTF-8"), ("LC_MESSAGES", "tr_TR.UTF-8")], Lang::Tr),
+            ("LC_ALL wins", &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "de_DE.UTF-8")], Lang::En),
+            ("LANGUAGE list", &[("LANG", "en_US.UTF-8"), ("LANGUAGE", "tr:en")], Lang::Tr),
+            ("as KDE's settings change it", &[("LANG", "tr_TR.UTF-8"), ("LANGUAGE", "en_US:tr")], Lang::En),
+            ("LANGUAGE without a locale", &[("LANGUAGE", "tr")], Lang::En),
+            ("plain C with LANGUAGE", &[("LANG", "C.UTF-8"), ("LANGUAGE", "tr")], Lang::En),
+            ("LC_ALL=C for the output of a program", &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "C")], Lang::En),
+            ("empty is not set", &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", ""), ("LANGUAGE", "")], Lang::Tr),
+        ];
+        let said = |set: Set| {
+            Lang::said(|name| set.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())).unwrap_or(Lang::En)
+        };
+        let wrong: Vec<&str> = cases.iter().filter(|(_, set, want)| said(set) != *want).map(|c| c.0).collect();
+        assert!(wrong.is_empty(), "another language than the rest of Hale: {wrong:?}");
+    }
+
     #[test]
     fn the_settings_of_the_system_name_the_language() {
         assert_eq!(Lang::in_settings("LC_TIME=de_DE.UTF-8\nLANG=\"tr_TR.UTF-8\"\n"), Some(Lang::Tr));
         assert_eq!(Lang::in_settings("LANG=en_US.UTF-8\n"), Some(Lang::En));
+        assert_eq!(Lang::in_settings("LANG=en_US.UTF-8\nLANGUAGE=tr:en_US\n"), Some(Lang::Tr));
         assert_eq!(Lang::in_settings("LC_TIME=tr_TR.UTF-8\n"), None);
     }
 

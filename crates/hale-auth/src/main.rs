@@ -76,7 +76,7 @@ fn stay() -> io::Result<ExitCode> {
         bus: set("HALE_AUTH_BUS").unwrap_or_default(),
         window,
         session: set("HALE_AUTH_SESSION"),
-        locale: ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set).unwrap_or_else(|| "C.UTF-8".into()),
+        locale: agent::locale(Lang::detect(), ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set)),
     };
     agent::run(setup)?;
     Ok(ExitCode::SUCCESS)

@@ -5,6 +5,7 @@ use hale_auth::{
     bus::{BUS, Bus, Kind, Message, Value},
     order::Order,
 };
+use hale_ui::Lang;
 use std::{
     fs,
     io::{Read, Write},
@@ -166,6 +167,18 @@ fn line(stream: &mut UnixStream) -> String {
 
 const CANCELLED: &str = "org.freedesktop.PolicyKit1.Error.Cancelled";
 const FAILED: &str = "org.freedesktop.PolicyKit1.Error.Failed";
+
+#[test]
+fn polkit_uses_the_language_of_the_window() {
+    let locale = |window, session: &str| agent::locale(window, Some(session.to_owned()).filter(|s| !s.is_empty()));
+    assert_eq!(locale(Lang::Tr, "tr_TR.UTF-8"), "tr_TR.UTF-8");
+    // Somebody chose another language in the settings of the desktop, which leave the locale alone.
+    assert_eq!(locale(Lang::Tr, "en_US.UTF-8"), "tr_TR.UTF-8");
+    assert_eq!(locale(Lang::En, "tr_TR.UTF-8"), "en_US.UTF-8");
+    // The window has no German, but polkit has.
+    assert_eq!(locale(Lang::En, "de_DE.UTF-8"), "de_DE.UTF-8");
+    assert_eq!(locale(Lang::En, ""), "en_US.UTF-8");
+}
 
 #[test]
 fn polkit_gets_the_answer_of_the_window() {

@@ -108,8 +108,10 @@ that short-lived process sees the password and hands it to polkit's own helper, 
 `cargo doc -p hale-ui --open` has the guide and an example. In short: a program is a type with a
 `view` that returns a page and an `update` that changes its state.
 
-Every text is written in Turkish and in English. A program that speaks more languages hands over a `Tongue`,
-the English texts with their translations; texts nobody translated stay English, and tests can ask for them.
+Every text is written in Turkish and in English. `Lang::detect` decides by the same rule as `internal/text` in
+`core`, also about `LANGUAGE`, where KDE's settings write the language that somebody chose: a change to one belongs
+in both. A program that speaks more languages hands over a `Tongue`, the English texts with their translations;
+texts nobody translated stay English, and tests can ask for them.
 `night_sky_around` and `day_sky_around` paint the sky of the wallpapers with its ring where a page needs it.
 The feature `portrait` reads pictures that come from people.
 
