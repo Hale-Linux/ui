@@ -52,6 +52,8 @@ pub(super) struct Seat<A: App> {
     recheck: Option<Instant>,
     /// Since when no monitor works.
     unlit: Option<Instant>,
+    /// The program knows that its first picture is there.
+    shown: bool,
     touched: Instant,
     start: Instant,
 }
@@ -106,6 +108,7 @@ impl<A: App> Seat<A> {
             later: Vec::new(),
             recheck: None,
             unlit: None,
+            shown: false,
             touched: Instant::now(),
             start: Instant::now(),
         };
@@ -184,6 +187,12 @@ impl<A: App> Seat<A> {
             }
             if self.state == State::Here {
                 self.draw()?;
+                // Drawing fails when the display is not ours; then somebody else's picture is still there.
+                let lit = self.state == State::Here && !self.display.outputs.is_empty();
+                if lit && !self.shown {
+                    self.shown = true;
+                    self.engine.shown();
+                }
             }
         }
         self.wait();

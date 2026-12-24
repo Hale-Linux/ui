@@ -20,7 +20,7 @@ What Hale draws itself, outside of Plasma:
     make vm-monitors TREE=…  # two monitors, plugging in and out, saving power, other terminals
     make vm-approve TREE=…   # the installed approval screen with systemd, logind and PAM
     make vm-login TREE=…     # the login screen with greetd, logind and PAM: keyboards, crashes, the spare one
-    make vm-password TREE=…  # the password window above KWin in the whole tree: polkit, pkexec, sudo
+    make vm-whole TREE=…     # login screen, KWin and password window in the whole tree: PAM, polkit, sudo
     make vm-core TREE=… CORE=…  # the same with the real haled; CORE is the DESTDIR of its make install
     make vm-kwin TREE=…      # the approval screen above KWin: the whole tree boots, and the desktop comes back
     make desktop TREE=…  # the Wayland back end in that image's own KWin, without a screen

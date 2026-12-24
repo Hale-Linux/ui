@@ -265,8 +265,11 @@ class Pack:
     def folder(self, source, name=""):
         """Everything in a folder outside of the tree, such as the DESTDIR of a make install."""
         for path in sorted(Path(source).rglob("*")):
-            if path.is_file():
-                self.outside(path, str(Path(name) / path.relative_to(source)), stat.S_IMODE(path.stat().st_mode))
+            to = str(Path(name) / path.relative_to(source))
+            if path.is_symlink():
+                self.link(to, os.readlink(path))
+            elif path.is_file():
+                self.outside(path, to, stat.S_IMODE(path.stat().st_mode))
 
     def write(self, target, test=""):
         """Writes the archive. `test` is the shell script that runs once the devices are there."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the login screen as it is installed: greetd, PAM, logind, polkit and a real kernel.
+"""Runs the login screen as it is installed: greetd, PAM, logind, polkit, SELinux and a real kernel.
 
     make build install DESTDIR=build/root && cargo build --release -p hale-greeter --examples
     login.py --tree TREE --installed build/root --examples build/cargo/release/examples
@@ -94,6 +94,14 @@ class Test:
     def state(self, unit):
         return self.vm.run(f"systemctl is-active {unit}; true")
 
+    def lawful(self):
+        """What SELinux had against the login screen."""
+        denied = [l for l in self.vm.run("journalctl -b -k -o cat --no-pager", 60).splitlines() if "avc:  denied" in l]
+        ours = sorted({l.partition("denied")[2] for l in denied if any(w in l for w in ("hale", "greet", "xdm_t"))})
+        self.check("SELinux had nothing against it", not ours, "; ".join(ours[:8]))
+        if len(denied) > len(ours):
+            print(f"        {len(denied)} denials in all, the last one: {denied[-1]}")
+
     def memory(self, pid):
         text = self.vm.run(f"cat /proc/{pid}/smaps_rollup")
         value = {l.split(":")[0]: int(l.split()[1]) for l in text.splitlines()[1:]}
@@ -113,6 +121,7 @@ def main_path(t):
     t.shot("1-login")
     user = vm.run(f"ps -o user= -p {t.screen()}")
     t.check("it runs without rights, as greetd", user == "greetd", user)
+    t.check("SELinux watches", vm.run("getenforce") == "Enforcing", vm.run(f"tr -d '\\000' </proc/{t.screen()}/attr/current; echo"))
     sessions = vm.run("loginctl list-sessions --no-legend")
     t.check("in a login session of its own", "greetd" in sessions and "seat0" in sessions, sessions)
     all_, own = t.memory(t.screen())
@@ -283,6 +292,7 @@ def pack_tree(args, gpu, work):
     pack = Pack(tree)
     pack.base()
     pack.systemd()
+    pack.selinux()
     pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in PAM.split() if (tree / f"usr/lib64/security/pam_{m}.so").exists()))
     pack.add(*(f"usr/bin/{p}" for p in PROGRAMS.split() if (tree / "usr/bin" / p).exists()))
     pack.add("etc/pam.d", "usr/lib/pam.d", "etc/security", "etc/login.defs", "etc/profile", "etc/profile.d", "etc/bashrc", "etc/shells",
@@ -350,6 +360,7 @@ def main():
                 (work / "journal.log").write_text(t.log("-o short-monotonic"))
             log = t.log()
             t.check("nothing panicked", "panicked" not in log)
+            t.lawful()
             power(t)
             bad += t.bad
     sys.exit(1 if bad else 0)

@@ -154,6 +154,13 @@ impl<A: App> Engine<A> {
         }
     }
 
+    /// Tells the program that its first picture is on a monitor.
+    pub fn shown(&mut self) {
+        let mut cx = self.cx();
+        self.app.shown(&mut cx);
+        self.apply(cx);
+    }
+
     /// Something the person did, and when, on the clock of [`frame`](Engine::frame).
     pub fn input(&mut self, now: f64, event: Event) {
         // The last frame may be long ago; whatever starts with this event starts now.

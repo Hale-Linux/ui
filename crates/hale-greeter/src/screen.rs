@@ -464,6 +464,12 @@ impl App for Screen {
         cx.after(HOLD, Msg::Rise);
     }
 
+    fn shown(&mut self, _: &mut Cx<Msg>) {
+        if let Some(f) = self.shown_first.take() {
+            f();
+        }
+    }
+
     fn view(&self, env: &Env) -> Node<Msg> {
         crate::view::view(self, env)
     }
@@ -471,9 +477,6 @@ impl App for Screen {
     fn update(&mut self, msg: Msg, cx: &mut Cx<Msg>) {
         match msg {
             Msg::Rise => {
-                if let Some(f) = self.shown_first.take() {
-                    f();
-                }
                 let several = self.who.is_none() && !self.people.is_empty();
                 self.scene = if several { Scene::People } else { Scene::Login };
                 cx.unfocus();

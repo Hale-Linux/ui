@@ -8,7 +8,7 @@ export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
 PROGRAMS = hale-approve hale-approve-screen hale-auth hale-greeter hale-ui-demo
 
-.PHONY: build check vm vm-monitors vm-approve vm-core vm-kwin vm-login vm-password desktop install tokens pictures clean
+.PHONY: build check vm vm-monitors vm-approve vm-core vm-kwin vm-login vm-whole desktop install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix --bin ,$(PROGRAMS))
@@ -47,11 +47,11 @@ vm-login: build
 	cd tests/vm && python3 login.py --tree $(TREE) --installed $(CURDIR)/build/root \
 		--examples $(CARGO_TARGET_DIR)/release/examples --out $(CURDIR)/tests/out/login-vm
 
-# Boots the whole tree and asks for passwords through its polkit and sudo, above KWin: make vm-password TREE=…
-vm-password: build
+# Boots the whole tree: from the login screen to KWin, passwords for polkit and sudo, and back: make vm-whole TREE=…
+vm-whole: build
 	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
-	cd tests/vm && python3 password.py --tree $(TREE) --installed $(CURDIR)/build/root \
-		--demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/password-vm
+	cd tests/vm && python3 whole.py --tree $(TREE) --installed $(CURDIR)/build/root --size 1280x800 \
+		--demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/whole-vm
 
 # The same with the real system service: CORE is the DESTDIR of a make install in core.
 vm-core: build
