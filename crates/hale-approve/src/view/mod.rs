@@ -110,6 +110,8 @@ fn state<O: Outside>(flow: &Flow<O>, env: &Env) -> RingState {
     }
     match flow.page() {
         Page::Opening(true) => RingState::Working,
+        Page::Closed(c) if matches!(c.step, Step::Checking(_)) => RingState::Working,
+        Page::Closed(_) => RingState::Waiting,
         Page::Asking(a) => match a.step {
             Step::Checking(_) => RingState::Working,
             Step::Password { .. } => RingState::Waiting,

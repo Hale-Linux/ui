@@ -8,6 +8,7 @@
 //! * [`keeper`]: the part that waits
 //! * [`chord`]: the four keys
 //! * [`flow`]: which request is on the screen and what happens to it
+//! * [`page`]: what the screen can show
 //! * [`view`]: how that looks
 //! * [`wire`]: the lines to and from the system service
 //! * [`system`]: clock, password check and the socket
@@ -16,6 +17,7 @@
 pub mod chord;
 pub mod flow;
 pub mod keeper;
+pub mod page;
 pub mod pam;
 pub mod plain;
 pub mod system;

@@ -3,6 +3,7 @@
 //!
 //! fake-haled SOCKET FIFO    then, in the fifo, one command per line:
 //!     pending [ITEMS]       the requests that are waiting now, as JSON
+//!     lock UID / unlock     keeps the requests back until the password of this person was right
 //!     show                  asks for the screen
 //!     mute / speak          hears but does not answer any more
 
@@ -21,6 +22,7 @@ struct World {
     pending: Vec<Value>,
     screens: Vec<UnixStream>,
     mute: bool,
+    locked: Option<u32>,
 }
 
 impl World {
@@ -29,11 +31,18 @@ impl World {
     }
 
     fn announce(&mut self) {
-        let line = json!({"ev": "pending", "items": self.pending});
+        let line = match self.locked {
+            Some(uid) => json!({"ev": "pending", "items": [], "locked": {"uid": uid, "count": self.pending.len()}}),
+            None => json!({"ev": "pending", "items": self.pending}),
+        };
         self.tell(&line);
     }
 
     fn answer(&mut self, order: &Value) {
+        if order["op"] == "reveal" {
+            self.locked = self.locked.filter(|uid| order["uid"] != *uid);
+            return self.announce();
+        }
         let good = |p: &Value| p["id"] == order["id"] && (order["op"] == "refuse" || p["hash"] == order["hash"]);
         let ok = self.pending.iter().any(good);
         let text = match (ok, order["op"] == "approve") {
@@ -76,6 +85,14 @@ fn main() -> io::Result<()> {
         match line.split_once(' ').unwrap_or((&line, "")) {
             ("pending", items) => {
                 world.pending = serde_json::from_str(items).unwrap_or_default();
+                world.announce();
+            }
+            ("lock", uid) => {
+                world.locked = uid.parse().ok();
+                world.announce();
+            }
+            ("unlock", _) => {
+                world.locked = None;
                 world.announce();
             }
             ("show", _) => world.tell(&json!({"ev": "show"})),

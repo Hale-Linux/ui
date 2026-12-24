@@ -2,7 +2,7 @@
 
 use super::{Sizes, hold_id, read_id, request::both};
 use crate::{
-    flow::{Asking, End, Flow, HOLD, Msg, Outside, Page, Step},
+    flow::{Asking, Closed, End, Flow, HOLD, Msg, Outside, Page, Step},
     plain,
 };
 use hale_ui::{prelude::*, pressable};
@@ -36,13 +36,28 @@ pub(super) fn inside<O: Outside + 'static>(flow: &Flow<O>, env: &Env, s: Sizes) 
             }
             middle(parts, 32.0)
         }
+        Page::Closed(c) => {
+            let lead = t("Önce parolanı yaz.", "Type your password first.");
+            let go = t("İstekleri göster", "Show the requests");
+            let main = ask_password(flow, c.locked.uid, &c.step, (lead, go), s);
+            middle(vec![closed(c, s.pick(18.0, 22.0)), main, divider(s), back(s.pick(16.0, 18.0))], s.pick(20.0, 30.0))
+        }
         Page::Asking(a) => {
-            let main = if a.step == Step::Hold { hold(env, a, s) } else { ask_password(flow, a, s) };
-            let line = space().width(s.pick(220.0, 260.0)).height(1.0).back(Ink::Hairline);
+            let main = if a.step == Step::Hold {
+                hold(env, a, s)
+            } else {
+                let lead = t("Bunun için parolan da gerekiyor.", "This also needs your password.");
+                let go = t("Parolayı denetle", "Check the password");
+                ask_password(flow, a.item.uid, &a.step, (lead, go), s)
+            };
             let size = s.pick(18.0, 22.0);
-            middle(vec![waiting(flow, a, size), main, line, no(s.pick(16.0, 18.0))], s.pick(20.0, 30.0))
+            middle(vec![waiting(flow, a, size), main, divider(s), no(s.pick(16.0, 18.0))], s.pick(20.0, 30.0))
         }
     }
+}
+
+fn divider(s: Sizes) -> Node<Msg> {
+    space().width(s.pick(220.0, 260.0)).height(1.0).back(Ink::Hairline)
 }
 
 /// The same in one row, for screens without room for the large ring.
@@ -72,6 +87,10 @@ pub(super) fn along<O: Outside + 'static>(flow: &Flow<O>, env: &Env, s: Sizes, t
             row![pair(both(title), both(text)), go_on(s, *last)].gap(20.0).width(FILL)
         }
         Page::Said { title, text, .. } => pair(both(title), both(text)),
+        Page::Closed(c) => {
+            let line = row![password_row(flow, c.locked.uid, &c.step, Words::default()), back(size)];
+            col![closed(c, size), line.gap(24.0).width(FILL)].gap(12.0).width(FILL)
+        }
         Page::Asking(a) => {
             let main = if a.step == Step::Hold {
                 let (ready, held) = hold_state(env, a);
@@ -84,9 +103,7 @@ pub(super) fn along<O: Outside + 'static>(flow: &Flow<O>, env: &Env, s: Sizes, t
                 })
                 .width(FILL)
             } else {
-                let (field, ready) = field_for(flow, a, true);
-                let cap = key_cap("Enter").medium().icon(Icon::Return).opacity(if ready { 1.0 } else { 0.45 });
-                row![field.width(FILL).max_width(360.0), cap].gap(20.0).width(FILL)
+                password_row(flow, a.item.uid, &a.step, t("Bunun için gerekiyor.", "Needed for this."))
             };
             let both = row![main, no(size)].gap(24.0).width(FILL);
             col![waiting(flow, a, size), both].gap(12.0).width(FILL)
@@ -96,6 +113,15 @@ pub(super) fn along<O: Outside + 'static>(flow: &Flow<O>, env: &Env, s: Sizes, t
 
 fn answered(yes: bool) -> Words {
     if yes { t("Onayladın", "Approved") } else { t("Vazgeçtin", "Refused") }
+}
+
+/// The word for the state while the session is locked.
+fn closed(c: &Closed, size: f32) -> Node<Msg> {
+    let word = match c.step {
+        Step::Checking(_) => t("Parola denetleniyor", "Checking the password"),
+        _ => t("Ekran kilitli", "The screen is locked"),
+    };
+    row![hale_ui::icon(Icon::Lock, size * 1.2, 1.8, Ink::Text), text(word).size(size).strong()].gap(size * 0.5)
 }
 
 /// The word for the state, and how many requests there are.
@@ -178,27 +204,30 @@ fn holding(a: &Asking, ready: bool, body: impl FnOnce() -> Node<Msg> + 'static) 
 
 /// Esc, always there and always harmless.
 fn no(size: f32) -> Node<Msg> {
-    let words = col![
-        text(t("Vazgeç", "Refuse")).size(size).strong(),
-        text(t("Hiçbir şey değişmez.", "Nothing changes.")).size(size),
-    ];
+    escape(size, t("Vazgeç", "Refuse"), t("Hiçbir şey değişmez.", "Nothing changes."))
+}
+
+/// Esc while the session is locked: what nobody has seen is not refused.
+fn back(size: f32) -> Node<Msg> {
+    escape(size, t("Geri dön", "Go back"), t("Hiçbir şey onaylanmaz.", "Nothing is approved."))
+}
+
+fn escape(size: f32, title: Words, detail: Words) -> Node<Msg> {
+    let words = col![text(title).size(size).strong(), text(detail).size(size)];
     row![key_cap("Esc").medium(), words].gap(18.0)
 }
 
-/// The line for the password, and whether there is anything on it to check.
-fn field_for<O: Outside>(flow: &Flow<O>, a: &Asking, why: bool) -> (Node<Msg>, bool) {
-    let account = flow.outside.account(a.item.uid).map(|n| plain::words(&n)).unwrap_or_default();
-    let mut hint = if account.is_empty() {
-        Words::default()
-    } else {
-        t(format!("Hesap: {account}"), format!("Account: {account}"))
-    };
-    if why {
-        let (tr, en) = (format!("Bunun için gerekiyor. {}", hint.tr), format!("Needed for this. {}", hint.en));
-        hint = t(tr.trim_end().to_owned(), en.trim_end().to_owned());
+/// The line for the password of this person, and whether there is anything on it to check. `why` stands
+/// before the name of the account.
+fn field_for<O: Outside>(flow: &Flow<O>, uid: u32, step: &Step, why: Words) -> (Node<Msg>, bool) {
+    let account = flow.outside.account(uid).map(|n| plain::words(&n)).unwrap_or_default();
+    let mut hint = why;
+    if !account.is_empty() {
+        let (tr, en) = (format!("{} Hesap: {account}", hint.tr), format!("{} Account: {account}", hint.en));
+        hint = t(tr.trim_start().to_owned(), en.trim_start().to_owned());
     }
     let label = t("Parolan", "Your password");
-    match &a.step {
+    match step {
         Step::Password { typed, shown, wrong } => {
             let field = password(FIELD, label, typed, Msg::Typed)
                 .reveal(*shown, Msg::Reveal)
@@ -219,13 +248,18 @@ fn field_for<O: Outside>(flow: &Flow<O>, a: &Asking, why: bool) -> (Node<Msg>, b
     }
 }
 
-fn ask_password<O: Outside>(flow: &Flow<O>, a: &Asking, s: Sizes) -> Node<Msg> {
-    let lead = text(t("Bunun için parolan da gerekiyor.", "This also needs your password.")).size(s.pick(15.0, 16.0));
-    let (field, ready) = field_for(flow, a, false);
-    let go = row![
-        key_cap("Enter").medium().icon(Icon::Return),
-        text(t("Parolayı denetle", "Check the password")).size(s.pick(16.0, 18.0)).strong(),
-    ];
+/// The password with the key beside it.
+fn password_row<O: Outside>(flow: &Flow<O>, uid: u32, step: &Step, why: Words) -> Node<Msg> {
+    let (field, ready) = field_for(flow, uid, step, why);
+    let cap = key_cap("Enter").medium().icon(Icon::Return).opacity(if ready { 1.0 } else { 0.45 });
+    row![field.width(FILL).max_width(360.0), cap].gap(20.0).width(FILL)
+}
+
+/// The password with words above it and the key below: why it is needed, and what the key does.
+fn ask_password<O: Outside>(flow: &Flow<O>, uid: u32, step: &Step, words: (Words, Words), s: Sizes) -> Node<Msg> {
+    let (field, ready) = field_for(flow, uid, step, Words::default());
+    let go = row![key_cap("Enter").medium().icon(Icon::Return), text(words.1).size(s.pick(16.0, 18.0)).strong()];
     let go = go.gap(16.0).opacity(if ready { 1.0 } else { 0.45 });
+    let lead = text(words.0).size(s.pick(15.0, 16.0));
     col![lead, field.width(s.pick(300.0, 360.0)), go].gap(s.pick(14.0, 20.0)).items(Align::Center)
 }

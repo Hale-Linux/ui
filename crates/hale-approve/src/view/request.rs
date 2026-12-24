@@ -24,6 +24,18 @@ pub(super) fn left<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -
         );
     }
     match (flow.page(), &flow.last) {
+        (Page::Closed(c), _) => {
+            let n = c.locked.count;
+            let count = match n {
+                1 => t("1 istek bekliyor", "1 request is waiting"),
+                _ => t(format!("{n} istek bekliyor"), format!("{n} requests are waiting")),
+            };
+            let detail = t(
+                "Ekranın kilitli. Ne istendiği, parolanı yazınca burada görünür.",
+                "Your screen is locked. Type your password to see here what was asked.",
+            );
+            headline(count, detail, size)
+        }
         (Page::Asking(a), _) => {
             let typing = matches!(a.step, Step::Password { .. });
             request(flow, env, &a.item, a.changed, !typing, size)
@@ -81,12 +93,18 @@ fn intro(item: &Pending, changed: bool) -> Node<Msg> {
         return row![hale_ui::icon(Icon::Restart, 20.0, 1.8, Ink::Text), text(words).strong()].gap(8.0);
     }
     let who = plain::words(&item.asked.who);
-    text(if who.is_empty() {
-        t("Bir değişiklik onayını istiyor.", "A change needs your approval.")
+    if item.asked.known && !who.is_empty() {
+        return text(t(format!("{who} onayını istiyor."), format!("{who} asks for your approval."))).into();
+    }
+    let stranger = if who.is_empty() {
+        t("Tanınmayan bir program onayını istiyor.", "An unknown program asks for your approval.")
     } else {
-        t(format!("{who} onayını istiyor."), format!("{who} asks for your approval."))
-    })
-    .into()
+        t(
+            format!("Tanınmayan bir program onayını istiyor: {who}"),
+            format!("An unknown program asks for your approval: {who}"),
+        )
+    };
+    text(stranger).strong().into()
 }
 
 /// Words from outside, with nothing hidden in them.
@@ -107,33 +125,52 @@ fn line(env: &Env, label: Words, content: impl IntoIterator<Item = Node<Msg>>) -
     col![rule(), both.width(FILL).pad_each(0.0, by, 0.0, by)].width(FILL)
 }
 
+/// A path, a setting, a command: exactly as it is.
+fn exactly(env: &Env, code: &str) -> Node<Msg> {
+    let code = text(plain::code(code)).mono().size(env.pick(14.0, 16.0)).width(FILL);
+    let bar = space().width(3.0).height(FILL).back(Ink::Text);
+    stack([bar, code.pad_each(16.0, 0.0, 0.0, 0.0)]).width(FILL)
+}
+
 fn detail(env: &Env, r: &Row) -> Node<Msg> {
     let mut content = Vec::new();
     if !r.text.is_empty() {
         content.push(value(env, both(&r.text)).into());
     }
     if let Some(code) = r.code.as_deref().filter(|c| !c.is_empty()) {
-        let code = text(plain::code(code)).mono().size(env.pick(14.0, 16.0)).width(FILL);
-        let bar = space().width(3.0).height(FILL).back(Ink::Text);
-        content.push(stack([bar, code.pad_each(16.0, 0.0, 0.0, 0.0)]).width(FILL));
+        content.push(exactly(env, code));
     }
     line(env, both(&r.label), content)
 }
 
+/// Who asked, and why. A name stands alone only when the system service has verified it. The reason is what
+/// the program says about itself, and is called that.
 fn asked<O: Outside>(flow: &Flow<O>, env: &Env, item: &Pending) -> Node<Msg> {
     let (hour, minute) = flow.outside.clock(item.created);
-    let (who, quote) = (plain::words(&item.asked.who), plain::words(&item.asked.quote));
-    let memo = who == "Memo";
-    let who = if who.is_empty() { t("Bir program", "A program") } else { who.into() };
-    let time = t(format!(", saat {hour:02}:{minute:02}"), format!(", at {hour:02}:{minute:02}"));
-    let mut words = value(env, who).strong().span(time, Some(Face::Text), None);
-    if !quote.is_empty() {
-        let before = if memo {
-            t(". Ona şunu yazmıştın: ", ". You had written to it: ")
-        } else {
-            t(". Gerekçesi: ", ". Its reason: ")
-        };
-        words = words.span(before, Some(Face::Text), None).span(format!("“{quote}”"), Some(Face::Text), None);
+    let asked = &item.asked;
+    let (who, quote, account) = (plain::words(&asked.who), plain::words(&asked.quote), plain::words(&asked.account));
+    let known = asked.known && !who.is_empty();
+    let memo = known && who == "Memo";
+    let name = if known {
+        who.into()
+    } else if who.is_empty() {
+        t("Tanınmayan program", "Unknown program")
+    } else {
+        t(format!("{who} (tanınmayan program)"), format!("{who} (unknown program)"))
+    };
+    let mut when = t(format!(", saat {hour:02}:{minute:02}"), format!(", at {hour:02}:{minute:02}"));
+    if !account.is_empty() {
+        when = t(format!("{}, hesap:\u{a0}{account}", when.tr), format!("{}, account:\u{a0}{account}", when.en));
     }
-    line(env, t("Kim istedi", "Who asked"), [words.into()])
+    let first = value(env, name).strong().span(when, Some(Face::Text), None);
+    let reason = (!quote.is_empty()).then(|| {
+        let from = if memo {
+            t("Memo’nun verdiği gerekçe: ", "The reason Memo gave: ")
+        } else {
+            t("Programın verdiği gerekçe: ", "The reason the program gave: ")
+        };
+        value(env, from).span(format!("“{quote}”"), Some(Face::Text), None).into()
+    });
+    let place = (!known && !asked.path.is_empty()).then(|| exactly(env, &asked.path));
+    line(env, t("Kim istedi", "Who asked"), [first.into()].into_iter().chain(place).chain(reason))
 }

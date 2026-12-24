@@ -48,10 +48,30 @@ pub struct Undo {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Asked {
-    /// The assistant or a program.
+    /// The assistant or a program: its name, or only the name of its file when it is not known.
+    #[serde(deserialize_with = "or_default")]
     pub who: String,
-    /// What the person had typed.
+    /// The system service made sure that the name is true. Not a word about it means no.
+    #[serde(deserialize_with = "or_default")]
+    pub known: bool,
+    /// Where the program lies, when it is not known.
+    #[serde(deserialize_with = "or_default")]
+    pub path: String,
+    /// The login name, when more than one person is logged in.
+    #[serde(deserialize_with = "or_default")]
+    pub account: String,
+    /// The reason in the words of the program. Nobody has checked them.
+    #[serde(deserialize_with = "or_default")]
     pub quote: String,
+}
+
+/// Requests that are kept back while the session is locked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct Locked {
+    /// Whose session it is; also whose password opens it.
+    pub uid: u32,
+    /// How many requests wait behind it.
+    pub count: u32,
 }
 
 /// A request that waits for a person.
@@ -88,6 +108,8 @@ pub struct Pending {
 pub enum Event {
     /// Everything that is waiting now.
     Pending(Vec<Pending>),
+    /// Something is waiting, but the session is locked: what it is comes after [`Order::Reveal`].
+    Locked(Locked),
     /// The desktop asks for the screen.
     Show,
     /// What became of an answer.
@@ -121,6 +143,11 @@ pub enum Order<'a> {
         /// The request.
         id: &'a str,
     },
+    /// The password of the person behind the locked session was right.
+    Reveal {
+        /// Who it is.
+        uid: u32,
+    },
 }
 
 impl Order<'_> {
@@ -149,6 +176,7 @@ struct Line {
     ev: String,
     #[serde(default, deserialize_with = "or_default")]
     items: Vec<serde_json::Value>,
+    locked: Option<Locked>,
     #[serde(default)]
     id: String,
     #[serde(default)]
@@ -160,8 +188,10 @@ struct Line {
 /// understood is left out: what cannot be shown cannot be approved.
 pub fn understand(line: &[u8]) -> Result<Option<Event>, serde_json::Error> {
     let line: Line = serde_json::from_slice(line)?;
-    Ok(match line.ev.as_str() {
-        "pending" => {
+    Ok(match (line.ev.as_str(), line.locked) {
+        // Whatever else the line says: as long as the session is locked, nothing of it is shown.
+        ("pending", Some(locked)) => Some(Event::Locked(locked)),
+        ("pending", None) => {
             let one = |v| match serde_json::from_value::<Pending>(v) {
                 Ok(p) if !p.id.is_empty() && !p.hash.is_empty() && !p.title.is_empty() => Some(p),
                 Ok(_) => {
@@ -175,8 +205,8 @@ pub fn understand(line: &[u8]) -> Result<Option<Event>, serde_json::Error> {
             };
             Some(Event::Pending(line.items.into_iter().filter_map(one).collect()))
         }
-        "show" => Some(Event::Show),
-        "result" => {
+        ("show", _) => Some(Event::Show),
+        ("result", _) => {
             let text = match line.text {
                 Some(Said::Both(words)) => words,
                 Some(Said::One(text)) => text.into(),
@@ -265,6 +295,44 @@ mod tests {
     }
 
     #[test]
+    fn nobody_is_known_unless_the_system_service_says_so() {
+        let asked = |asked: &str| {
+            let old = r#"{"who":"Memo","quote":"bak"}"#;
+            assert!(REQUEST.contains(old));
+            pending(&format!("[{}]", REQUEST.replace(old, asked))).remove(0).asked
+        };
+        assert!(!asked(r#"{"who":"Memo","quote":"bak"}"#).known, "a missing word means no");
+        assert!(!asked(r#"{"who":"Memo","known":null}"#).known);
+        assert!(asked(r#"{"who":"Memo","known":true,"path":null}"#).known);
+        let other =
+            asked(r#"{"who":"kur.sh","known":false,"path":"/home/deniz/kur.sh","account":"deniz","quote":null}"#);
+        assert_eq!(
+            (other.path.as_str(), other.account.as_str(), other.quote.as_str()),
+            ("/home/deniz/kur.sh", "deniz", "")
+        );
+        assert_eq!(asked("null"), Asked::default());
+        let odd = REQUEST.replace(r#""who":"Memo""#, r#""who":"Memo","known":"yes""#);
+        assert_eq!(pending(&format!("[{odd}]")), [], "what is not clear is not shown");
+    }
+
+    #[test]
+    fn a_locked_session_shows_nothing_but_a_number() {
+        let line = |more: &str| {
+            understand(format!(r#"{{"ev":"pending","items":[{}]{more}}}"#, REQUEST.replace('\n', " ")).as_bytes())
+        };
+        assert_eq!(
+            line(r#","locked":{"uid":1000,"count":2}"#).unwrap(),
+            Some(Event::Locked(Locked { uid: 1000, count: 2 }))
+        );
+        assert!(matches!(line(r#","locked":null"#).unwrap(), Some(Event::Pending(items)) if items.len() == 1));
+        for odd in
+            [r#","locked":true"#, r#","locked":{}"#, r#","locked":{"uid":1000}"#, r#","locked":{"uid":-1,"count":2}"#]
+        {
+            assert!(line(odd).is_err(), "{odd}");
+        }
+    }
+
+    #[test]
     fn what_cannot_be_understood_is_never_shown() {
         for broken in [
             REQUEST.replace("\"password\"", "\"nothing\""),
@@ -301,6 +369,7 @@ mod tests {
             "{\"op\":\"approve\",\"id\":\"a\",\"hash\":\"h\",\"with\":\"hold\"}\n"
         );
         assert_eq!(line(Order::Refuse { id: "a" }), "{\"op\":\"refuse\",\"id\":\"a\"}\n");
+        assert_eq!(line(Order::Reveal { uid: 1000 }), "{\"op\":\"reveal\",\"uid\":1000}\n");
     }
 
     #[test]
