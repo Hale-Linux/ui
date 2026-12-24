@@ -49,6 +49,8 @@ pub(super) struct Seat<A: App> {
     later: Vec<(Instant, u8, PathBuf)>,
     /// When to look at the monitors again after something about them changed.
     recheck: Option<Instant>,
+    /// Since when no monitor works.
+    unlit: Option<Instant>,
     touched: Instant,
     start: Instant,
 }
@@ -67,7 +69,7 @@ impl<A: App> Seat<A> {
         };
         let mut display = Display::new(vt, signals);
         let start = Instant::now();
-        while let Err(e) = display.light(setup.keep_mode, setup.scale) {
+        while let Err(e) = display.light(setup.keep_mode, setup.scale, false) {
             if display.signals().take() & sys::END != 0 {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -88,6 +90,7 @@ impl<A: App> Seat<A> {
             state: State::Here,
             later: Vec::new(),
             recheck: None,
+            unlit: None,
             touched: Instant::now(),
             start: Instant::now(),
         };
@@ -169,6 +172,10 @@ impl<A: App> Seat<A> {
             }
         }
         self.wait();
+        let limit = self.setup.patience.filter(|_| self.setup.end_when_left);
+        if self.unlit.is_some_and(|since| limit.is_some_and(|l| since.elapsed() > l)) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no monitor works any more"));
+        }
         self.signals()
     }
 
@@ -353,10 +360,11 @@ impl<A: App> Seat<A> {
                 return;
             }
         }
-        match self.display.light(self.setup.keep_mode, self.setup.scale) {
-            Ok(()) => self.state = State::Here,
+        match self.display.light(self.setup.keep_mode, self.setup.scale, self.state == State::Away) {
+            Ok(()) => (self.state, self.unlit) = (State::Here, None),
             Err(e) => {
                 eprintln!("display: {e}");
+                self.unlit.get_or_insert_with(Instant::now);
                 self.recheck = Some(Instant::now() + Duration::from_secs(2));
             }
         }

@@ -1,10 +1,16 @@
 //! A display device: which monitors hang on it, and how each of them is driven.
 
+use super::sys;
 use drm::{
     ClientCapability, Device as _, DriverCapability,
-    control::{Device as _, Mode, ModeTypeFlags, PlaneType, ResourceHandle, connector, crtc, plane, property},
+    control::{
+        Device as _, Mode, ModeTypeFlags, PlaneType, ResourceHandle, connector, crtc, framebuffer, plane, property,
+    },
 };
-use rustix::fs::{Mode as Access, OFlags, open};
+use rustix::{
+    fs::{Mode as Access, OFlags, open},
+    ioctl::Opcode,
+};
 use std::{
     collections::HashSet,
     fs, io,
@@ -32,6 +38,15 @@ const COPYING: [&str; 15] = [
     "gud",
 ];
 
+/// DRM_IOCTL_MODE_CLOSEFB, since Linux 6.8.
+const MODE_CLOSEFB: Opcode = 0xC008_64D0;
+
+#[repr(C)]
+struct CloseFb {
+    fb: u32,
+    pad: u32,
+}
+
 pub(super) struct Card {
     fd: OwnedFd,
     path: PathBuf,
@@ -55,6 +70,8 @@ pub(super) struct Plan {
     pub mode: Mode,
     pub mm: Option<(u32, u32)>,
     pub name: String,
+    /// The monitor is on in this mode already, so a new picture does not make it go black.
+    pub running: bool,
 }
 
 impl PartialEq for Plan {
@@ -119,6 +136,17 @@ impl Card {
         let _ = self.release_master_lock();
     }
 
+    /// Forgets a picture but leaves it on its monitor: the next program draws over it, and the monitor
+    /// does not go black in between. When there is no monitor any more, its output is switched off.
+    pub fn let_go(&self, plan: &Plan, fb: framebuffer::Handle) {
+        let shown = self.get_connector(plan.connector, false).is_ok_and(|c| c.state() == connector::State::Connected);
+        let mut close = CloseFb { fb: fb.into(), pad: 0 };
+        // SAFETY: the call reads a `drm_mode_closefb`, which `CloseFb` mirrors.
+        if !shown || unsafe { sys::value(&self.fd, MODE_CLOSEFB, &mut close) }.is_err() {
+            let _ = self.destroy_framebuffer(fb);
+        }
+    }
+
     /// Finds a mode and a way for every connected monitor. With `keep`, a monitor that already runs
     /// stays in the mode it has, so that it does not go black.
     pub fn plans(&self, keep: bool) -> io::Result<Vec<Plan>> {
@@ -132,14 +160,15 @@ impl Card {
             }
             let current = info.current_encoder().and_then(|e| self.get_encoder(e).ok()).and_then(|e| e.crtc());
             let running = current.and_then(|c| self.get_crtc(c).ok()).and_then(|c| c.mode());
-            let running = running.filter(|m| keep && info.modes().iter().any(|k| k.size() == m.size()));
-            let Some(mode) = running.or_else(|| best(info.modes())) else { continue };
+            let kept = running.filter(|m| keep && info.modes().iter().any(|k| k.size() == m.size()));
+            let Some(mode) = kept.or_else(|| best(info.modes())) else { continue };
             let ways = info.encoders().iter().filter_map(|e| self.get_encoder(*e).ok());
             let ways = ways.flat_map(|e| all.filter_crtcs(e.possible_crtcs()));
             let Some(crtc) = current.into_iter().chain(ways).find(|c| !used.contains(c)) else { continue };
             used.insert(crtc);
             let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
-            found.push(Plan { connector: *handle, crtc, mode, mm: info.size(), name });
+            let running = running.is_some_and(|m| same(&m, &mode)) && current == Some(crtc);
+            found.push(Plan { connector: *handle, crtc, mode, mm: info.size(), name, running });
         }
         found.sort_by(|a, b| a.rank().cmp(&b.rank()));
         Ok(found)
@@ -195,6 +224,11 @@ impl Card {
             _ => None,
         }
     }
+}
+
+/// Whether a monitor does not notice a change from one mode to the other.
+fn same(a: &Mode, b: &Mode) -> bool {
+    (a.clock(), a.size(), a.hsync(), a.vsync()) == (b.clock(), b.size(), b.hsync(), b.vsync())
 }
 
 /// The mode the monitor asks for, or its largest and fastest one.

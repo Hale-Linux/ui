@@ -4,6 +4,9 @@
 //! the monitors, the terminal. That also happens when the program panics. When the process is killed the
 //! kernel lets go of keyboards and monitors, but not of the terminal; a supervisor calls
 //! [`give_back`] for that.
+//!
+//! Monitors do not go dark on the way: the picture from before stays until the first page is drawn, and
+//! the last page stays until the next program draws.
 
 mod card;
 mod display;
@@ -55,7 +58,8 @@ pub struct Setup {
     pub physical_only: bool,
     /// Leave monitors in the mode they are in, so that they do not go black in between.
     pub keep_mode: bool,
-    /// End when somebody switches to another terminal. Otherwise the program sleeps until it is back.
+    /// End when somebody switches to another terminal, or when no monitor has worked for as long as
+    /// `patience`. Otherwise the program sleeps until it has the display again.
     pub end_when_left: bool,
     /// Ctrl+Alt+F1 to F12 switch terminals.
     pub switch_keys: bool,

@@ -69,8 +69,9 @@ impl Display {
         self.on.clear();
     }
 
-    /// Opens the cards and lights up every monitor.
-    pub fn light(&mut self, keep: bool, forced: Option<f32>) -> io::Result<()> {
+    /// Opens the cards and lights up every monitor. Without `at_once`, those that are on already change
+    /// when the first picture is ready.
+    pub fn light(&mut self, keep: bool, forced: Option<f32>, at_once: bool) -> io::Result<()> {
         self.free();
         self.cards = Card::all();
         let mut last = io::Error::from(io::ErrorKind::NotFound);
@@ -83,9 +84,8 @@ impl Display {
                 let (w, h) = plan.mode.size();
                 let scale = forced.unwrap_or_else(|| card::scale(w.into(), h.into(), plan.mm));
                 let name = plan.name.clone();
-                match Output::new(card, plan, scale) {
+                match Output::new(card, plan, scale, at_once) {
                     Ok(output) => {
-                        eprintln!("display: {name} {w}x{h} at {scale}, {}", card.driver());
                         self.outputs.push(output);
                         self.on.push(i);
                     }
@@ -116,8 +116,7 @@ impl Drop for Picture {
 
 impl Drop for Display {
     fn drop(&mut self) {
-        // Let go of the monitors first, then switch, then take the picture away: the next program draws
-        // over ours.
+        // Let go of the monitors first, so that the next program can have them the moment it is in front.
         self.cards.iter().for_each(Card::leave);
         self.vt = None;
         self.free();

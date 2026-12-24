@@ -33,20 +33,24 @@ pub(super) struct Output {
     buffers: Vec<Buffer>,
     front: usize,
     waiting: Option<Instant>,
+    /// Our picture is on the monitor, and no longer the one from before.
+    ours: bool,
 }
 
 impl Output {
-    /// Lights a monitor up with a black picture.
-    pub fn new(card: &Card, plan: Plan, scale: f32) -> io::Result<Self> {
+    /// Gets a monitor ready. One that is off shows black from here on; one that runs already keeps its
+    /// picture until the first one of ours is drawn, unless `at_once`.
+    pub fn new(card: &Card, plan: Plan, scale: f32, at_once: bool) -> io::Result<Self> {
         let (w, h) = plan.mode.size();
         let size = Px::new(0, 0, w.into(), h.into());
-        let mut out = Self { plan, scale, size, buffers: Vec::new(), front: 0, waiting: None };
+        let at_once = at_once || !plan.running;
+        let mut out = Self { plan, scale, size, buffers: Vec::new(), front: 0, waiting: None, ours: false };
         let built = (0..if card.copies() { 1 } else { 2 }).try_for_each(|_| {
             let buffer = Buffer::new(card, size)?;
             out.buffers.push(buffer);
             Ok(())
         });
-        match built.and_then(|()| out.show(card)) {
+        match built.and_then(|()| if at_once { out.show(card) } else { Ok(()) }) {
             Ok(()) => Ok(out),
             Err(e) => {
                 out.free(card);
@@ -55,16 +59,31 @@ impl Output {
         }
     }
 
-    /// Sets the mode, at the start and whenever we come back in front.
+    /// Puts the front buffer on the monitor, at the start and whenever we come back in front.
     pub fn show(&mut self, card: &Card) -> io::Result<()> {
-        card.neutral(&self.plan);
-        self.waiting = None;
         for b in &mut self.buffers {
-            b.old.clear();
+            b.old = Damage::default();
             b.old.add(self.size);
         }
+        self.set(card)
+    }
+
+    fn set(&mut self, card: &Card) -> io::Result<()> {
+        card.neutral(&self.plan);
+        self.waiting = None;
         let (fb, plan) = (self.buffers[self.front].fb, &self.plan);
-        card.set_crtc(plan.crtc, Some(fb), (0, 0), &[plan.connector], Some(plan.mode))
+        card.set_crtc(plan.crtc, Some(fb), (0, 0), &[plan.connector], Some(plan.mode))?;
+        if !std::mem::replace(&mut self.ours, true) {
+            eprintln!(
+                "display: {} {}x{} at {}, {}",
+                plan.name,
+                self.size.w(),
+                self.size.h(),
+                self.scale,
+                card.driver()
+            );
+        }
+        Ok(())
     }
 
     /// Whether the monitor still has to take over the last picture.
@@ -94,7 +113,7 @@ impl Output {
         sprite: Option<&Sprite>,
     ) -> io::Result<()> {
         let single = self.buffers.len() == 1;
-        let back = (self.front + 1) % self.buffers.len();
+        let back = if self.ours { (self.front + 1) % self.buffers.len() } else { self.front };
         let buffer = &mut self.buffers[back];
         if buffer.old.is_empty() {
             return Ok(());
@@ -114,7 +133,9 @@ impl Output {
                 }
             });
         }
-        if single {
+        if !self.ours {
+            self.set(card)
+        } else if single {
             let clip = |r: &Px| ClipRect::new(r.x0 as u16, r.y0 as u16, r.x1 as u16, r.y1 as u16);
             let clips: Vec<_> = damage.rects().iter().map(|r| clip(&r.intersect(&self.size))).collect();
             match card.dirty_framebuffer(buffer.fb, &clips) {
@@ -134,10 +155,10 @@ impl Output {
         }
     }
 
-    /// Gives the memory back.
+    /// Gives the memory back. The picture stays until somebody shows another one.
     pub fn free(&mut self, card: &Card) {
         for b in self.buffers.drain(..) {
-            let _ = card.destroy_framebuffer(b.fb);
+            card.let_go(&self.plan, b.fb);
             let _ = card.destroy_dumb_buffer(b.handle);
         }
     }
@@ -153,7 +174,9 @@ impl Buffer {
         match (map, fb) {
             (Ok(mut map), Ok(fb)) => {
                 map.as_mut().fill(0);
-                Ok(Self { handle, map, fb, old: Damage::default() })
+                let mut old = Damage::default();
+                old.add(size);
+                Ok(Self { handle, map, fb, old })
             }
             (map, fb) => {
                 drop(map);
