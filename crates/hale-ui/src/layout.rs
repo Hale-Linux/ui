@@ -12,6 +12,8 @@ use crate::{
 };
 use std::rc::Rc;
 
+mod merge;
+
 /// A node with its size; children carry their offset.
 pub(crate) struct Laid<M> {
     pub w: f32,
@@ -364,6 +366,7 @@ impl Layouter<'_> {
             width: if room.w.is_finite() { (room.w * self.env.scale).floor() as u32 } else { u32::MAX },
             lines: spec.lines,
             align: if room.exact_w { spec.align } else { crate::text::TextAlign::Start },
+            figures: spec.figures,
             lang,
         };
         self.studio.words.push(key.spans.iter().map(|s| s.0.as_str()).collect());
@@ -379,6 +382,7 @@ impl Layouter<'_> {
             width: u32::MAX,
             lines: 1,
             align: crate::text::TextAlign::Start,
+            figures: false,
             lang: self.env.lang,
         };
         let (text, face, ink, keep) = match &spec.value {
@@ -447,53 +451,5 @@ fn spread(justify: Justify, free: f32, count: usize) -> (f32, f32) {
         Justify::Center => (free / 2.0, 0.0),
         Justify::End => (free, 0.0),
         Justify::Between => (0.0, if count > 1 { free / (count - 1) as f32 } else { 0.0 }),
-    }
-}
-
-impl Style {
-    /// Nothing was asked for that would need a box of its own.
-    fn is_plain(&self) -> bool {
-        let d = Style::default();
-        self.width == d.width
-            && self.height == d.height
-            && self.max_width == d.max_width
-            && self.min_width == d.min_width
-            && self.min_height == d.min_height
-            && self.pad == d.pad
-            && self.align.is_none()
-            && self.at == d.at
-            && self.back.is_none()
-            && self.edge.is_none()
-            && self.opacity == d.opacity
-            && self.shift == d.shift
-            && !self.clip
-    }
-
-    /// Lets a component fill the box that was asked for, or the box take the size it wants.
-    fn take_up<M>(&mut self, mut inner: Node<M>) -> Node<M> {
-        for (outer, own) in [(&mut self.width, &mut inner.style.width), (&mut self.height, &mut inner.style.height)] {
-            match (*outer, *own) {
-                (Length::Auto, Length::Fill(_)) => *outer = *own,
-                (Length::Auto, _) => {}
-                _ => *own = Length::Fill(1.0),
-            }
-        }
-        self.align = self.align.or(inner.style.align);
-        inner
-    }
-}
-
-impl<M> Node<M> {
-    /// Hands the wish for the focus to the first thing inside that can have it.
-    fn pass_focus(&mut self) -> bool {
-        match &mut self.kind {
-            Kind::Line { children, .. } | Kind::Stack(children) => children.iter_mut().any(Node::pass_focus),
-            Kind::Part(_) | Kind::Press { .. } | Kind::Pressed { .. } | Kind::Edit(_) | Kind::List(_) => {
-                self.autofocus = true;
-                true
-            }
-            Kind::Scroll(inner) => inner.pass_focus(),
-            _ => false,
-        }
     }
 }

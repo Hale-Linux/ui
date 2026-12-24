@@ -134,6 +134,7 @@ pub(crate) struct TextSpec {
     pub tracking: f32,
     pub align: TextAlign,
     pub lines: u16,
+    pub figures: bool,
 }
 
 pub(crate) enum Value {

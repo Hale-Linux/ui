@@ -62,7 +62,7 @@ impl<M: Clone + 'static> From<Progress> for Node<M> {
                 .at(Align::Start, Align::End),
             ])
             .width(FILL);
-            let figures = |w: Words| Node::from(text(w).size(15.0).ink(Ink::Text2));
+            let figures = |w: Words| Node::from(text(w).size(15.0).figures().ink(Ink::Text2));
             let mut under = Vec::new();
             if p.done > 0 || p.total > 0 {
                 let (d, t) = (bytes(p.done), bytes(p.total));
@@ -81,7 +81,7 @@ impl<M: Clone + 'static> From<Progress> for Node<M> {
             }
             let head = row([
                 Node::from(text(p.words).size(16.0).medium().lines(1)).width(FILL),
-                text(percent(p.part)).size(16.0).strong().into(),
+                text(percent(p.part)).size(16.0).figures().strong().into(),
             ]);
             let mut rows = vec![head.gap(24.0).width(FILL), line];
             if !under.is_empty() {

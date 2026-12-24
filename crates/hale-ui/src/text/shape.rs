@@ -36,6 +36,8 @@ pub(crate) struct TextKey {
     /// Lines beyond this are cut and end in "…".
     pub lines: u16,
     pub align: TextAlign,
+    /// Every figure takes the same width.
+    pub figures: bool,
     pub lang: Lang,
 }
 
@@ -303,7 +305,6 @@ impl Shaper {
             for (range, font, script) in runs(fonts, text, *face) {
                 let part = &text[range.clone()];
                 let rtl = matches!(script, Script::Arabic | Script::Hebrew | Script::Syriac | Script::Thaana);
-                let figures = matches!(face, Face::Text | Face::Medium | Face::Strong);
                 let mut shaper = self
                     .context
                     .builder(fonts.get(font))
@@ -311,7 +312,7 @@ impl Shaper {
                     .language(Language::parse(key.lang.code()))
                     .direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight })
                     .size(size)
-                    .features(&[("tnum", u16::from(figures)), ("liga", 0), ("clig", 0)])
+                    .features(&[("tnum", u16::from(key.figures)), ("liga", 0), ("clig", 0)])
                     .build();
                 shaper.add_str(part);
                 let begin = clusters.len();
@@ -401,6 +402,7 @@ mod tests {
             width,
             lines: u16::MAX,
             align: TextAlign::Start,
+            figures: false,
             lang: Lang::Tr,
         }
     }
@@ -451,10 +453,11 @@ mod tests {
     }
 
     #[test]
-    fn figures_are_equally_wide() {
+    fn figures_are_equally_wide_where_that_is_wanted() {
         let (mut fonts, mut s) = (Fonts::new(), Shaper::new());
-        let (a, b) =
-            (s.shape(&mut fonts, key("1111", u32::MAX)).width, s.shape(&mut fonts, key("8080", u32::MAX)).width);
+        let mut wide = |text, figures| s.shape(&mut fonts, TextKey { figures, ..key(text, u32::MAX) }).width;
+        let (a, b) = (wide("1111", true), wide("8080", true));
         assert!((a - b).abs() < 0.01, "{a} and {b}");
+        assert!(wide("1111", false) < a, "in a sentence a one is narrow");
     }
 }

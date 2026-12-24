@@ -22,6 +22,7 @@ pub fn text(words: impl Into<Words>) -> Text {
         tracking: 0.0,
         align: TextAlign::Start,
         lines: u16::MAX,
+        figures: false,
     };
     Text { spec, heading: false }
 }
@@ -73,6 +74,12 @@ impl Text {
     /// Any face.
     pub fn face(mut self, face: Face) -> Self {
         self.spec.face = face;
+        self
+    }
+
+    /// Makes every figure equally wide, for a number that changes while one looks at it.
+    pub fn figures(mut self) -> Self {
+        self.spec.figures = true;
         self
     }
 
