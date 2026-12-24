@@ -43,7 +43,7 @@
 //!     fn update(&mut self, msg: Msg, cx: &mut Cx<Msg>) {
 //!         match msg {
 //!             Msg::Name(name) => self.name = name,
-//!             Msg::Next => { self.greeted = true; cx.after(600.0, Msg::Next); cx.quit(0) }
+//!             Msg::Next => { self.greeted = true; cx.quit(0) }
 //!         }
 //!     }
 //! }

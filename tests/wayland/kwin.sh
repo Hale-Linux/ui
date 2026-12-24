@@ -2,6 +2,7 @@
 # Runs a test inside KWin without a screen, from an unpacked image tree, as an ordinary user.
 #
 # usage: kwin.sh -r TREE [-s WIDTHxHEIGHT] [-x SCALE] [-m MONITORS] [-l LAYOUT] -o OUT -t TEST FILE...
+#   -s  the size of every monitor in real pixels, -x its scale such as 1.5
 #   -t  bash script for the session. It has WAYLAND_DISPLAY and the session bus, and can call:
 #         shot NAME         saves the screen as OUT/NAME.png
 #         input WORDS...    types and moves the mouse, see crates/hale-ui/examples/fake-input.rs
@@ -18,7 +19,7 @@ while getopts r:s:x:m:l:o:t: opt; do case $opt in
   x) scale=$OPTARG ;; m) monitors=$OPTARG ;; l) layout=$OPTARG ;; o) out=$OPTARG ;; t) test=$(realpath "$OPTARG") ;; *) exit 64 ;;
 esac; done
 shift $((OPTIND - 1))
-[[ -d $tree/usr && -n $out && -f $test ]] || { sed -n '4,10s/^# \{0,1\}//p' "$0"; exit 64; }
+[[ -d $tree/usr && -n $out && -f $test ]] || { sed -n '4,11s/^# \{0,1\}//p' "$0"; exit 64; }
 mkdir -p "$out"; run=$(mktemp -d "$(realpath "$out")/run.XXXXXX")
 mkdir -m 700 "$run/home" "$run/runtime"; mkdir -p "$run/pics" "$run/bin" "$run/home/.config"
 cp "$test" "$run/test.sh"; cp "$@" "$run/bin/"; [[ ! -e $udmabuf ]] || cp "$udmabuf" "$run/udmabuf.so"
@@ -28,11 +29,15 @@ printf '[Layout]\nLayoutList=%s\nUse=true\n' "$layout" > "$run/home/.config/kxkb
 cat > "$run/session.sh" <<'END'
 export WAYLAND_DISPLAY=ui-0 PATH=/run-test/bin:$PATH
 [[ ! -e /run-test/udmabuf.so ]] || preload="LD_PRELOAD=/run-test/udmabuf.so"
-env $preload KWIN_DISABLE_VULKAN=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 kwin_wayland --virtual --width "$W" --height "$H" --scale "$SCALE" --output-count "$MONITORS" \
+env $preload KWIN_DISABLE_VULKAN=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 kwin_wayland --virtual --width "$W" --height "$H" --output-count "$MONITORS" \
   --no-lockscreen --no-global-shortcuts --socket ui-0 >/run-test/kwin.log 2>&1 &
 kwin=$!
 for _ in $(seq 120); do [[ -S $XDG_RUNTIME_DIR/ui-0 ]] && break; sleep 0.25; done
 [[ -S $XDG_RUNTIME_DIR/ui-0 ]] || { echo "KWin did not start"; tail -20 /run-test/kwin.log; exit 1; }
+# KWin chooses the scale by itself when it starts, whatever it is told.
+for ((i = 0; i < MONITORS; i++)); do
+  [[ $SCALE == 1 ]] || QT_QPA_PLATFORM=wayland timeout 30 kscreen-doctor "output.Virtual-$i.scale.$SCALE" >>/run-test/kscreen.log 2>&1
+done
 shot() {
   rm -f "/run-test/pics/$1.png"
   QT_QPA_PLATFORM=wayland timeout 60 spectacle -b -n -f -o "/run-test/pics/$1.png" >>/run-test/spectacle.log 2>&1

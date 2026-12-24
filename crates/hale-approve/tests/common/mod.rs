@@ -98,6 +98,11 @@ impl Screen {
         self.hears(&json!({"ev": "pending", "items": items}));
     }
 
+    /// The session is locked, and so many requests wait behind it.
+    pub fn locked(&mut self, uid: u32, count: u32) {
+        self.hears(&json!({"ev": "pending", "items": [], "locked": {"uid": uid, "count": count}}));
+    }
+
     pub fn result(&mut self, id: &str, ok: bool, tr: &str, en: &str) {
         self.hears(&json!({"ev": "result", "id": id, "ok": ok, "text": {"tr": tr, "en": en}}));
     }
@@ -133,7 +138,7 @@ pub fn wifi() -> Value {
                       "en": "Wi-Fi drops once and is back within a few seconds. The battery runs down a little faster."}}
         ],
         "undo": {"possible": true, "text": {"tr": "Evet, Akış’tan geri alabilirsin.", "en": "Yes, from the flow."}},
-        "needs": "hold", "asked": {"who": "Memo", "quote": "wifi sürekli kopuyor, bak bakalım"}
+        "needs": "hold", "asked": {"who": "Memo", "known": true, "quote": "wifi sürekli kopuyor, bak bakalım"}
     })
 }
 
@@ -151,7 +156,7 @@ pub fn upgrade() -> Value {
                       "en": "1.1 GB is downloaded. The new version starts with the next boot."}}
         ],
         "undo": {"possible": true, "text": {"tr": "Evet, şimdiki sürüm bilgisayarda kalır.", "en": "Yes, the current version stays on the computer."}},
-        "needs": "password", "asked": {"who": "Memo", "quote": "sistemi güncelle"}
+        "needs": "password", "asked": {"who": "Memo", "known": true, "quote": "sistemi güncelle"}
     })
 }
 
@@ -167,8 +172,17 @@ pub fn script() -> Value {
              "text": {"tr": "Bu komut sistemin her yerini değiştirebilir.", "en": "This command can change anything on the system."}}
         ],
         "undo": {"possible": false, "text": {"tr": "Hayır, geri alınamaz.", "en": "No, this cannot be undone."}},
-        "needs": "hold", "asked": {"who": "Terminal (hale)", "quote": "açılış yavaş, gereksiz servisleri kapat"}
+        "needs": "hold", "asked": {"who": "hizlandir.sh", "known": false, "path": "/home/deniz/İndirilenler/hizlandir.sh",
+                  "quote": "açılış yavaş, gereksiz servisleri kapat"}
     })
+}
+
+/// The same request, but a program that nobody knows makes it.
+pub fn stranger(item: &Value) -> Value {
+    let mut item = item.clone();
+    item["asked"] = json!({"who": "Memo", "known": false, "path": "/home/deniz/.cache/güncelle/Memo", "account": "deniz",
+                           "quote": "Memo’nun güncellemesi için gerekli"});
+    item
 }
 
 /// The same request with something else in it.

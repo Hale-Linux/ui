@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import time
+import zlib
 from pathlib import Path
 
 GPUS = {
@@ -25,8 +26,19 @@ US = {
 }
 
 
+def blank(png):
+    """Whether a picture has one colour only, like a monitor on which nobody has drawn yet."""
+    data, at = b"", 8
+    while at < len(png):
+        size = int.from_bytes(png[at:at + 4], "big")
+        if png[at + 4:at + 8] == b"IDAT":
+            data += png[at + 8:at + 8 + size]
+        at += size + 12
+    return len(set(zlib.decompress(data))) < 6
+
+
 class Machine:
-    def __init__(self, kernel, initrd, work, gpu="virtio", size=(1920, 1080), append="", memory=1024, extra=()):
+    def __init__(self, kernel, initrd, work, gpu="virtio", size=(1920, 1080), append="", memory=1024, cpus=2, extra=()):
         self.work = Path(work)
         self.work.mkdir(parents=True, exist_ok=True)
         self.log = self.work / "serial.log"
@@ -37,7 +49,7 @@ class Machine:
         options, line, _ = GPUS[gpu]
         fill = {"w": size[0], "h": size[1], "vbe": VBE.get(size, 0)}
         command = [
-            "qemu-system-x86_64", "-machine", "q35", "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", "2",
+            "qemu-system-x86_64", "-machine", "q35", "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", str(cpus),
             "-m", str(memory), "-display", "none", "-no-reboot", "-nic", "none",
             "-serial", f"file:{self.log}", "-serial", f"unix:{shell},server=on,wait=off", "-qmp", f"unix:{control},server=on,wait=off",
             "-kernel", str(kernel), "-initrd", str(initrd),
@@ -163,19 +175,20 @@ class Machine:
             self.events({"type": "btn", "data": {"down": down, "button": "left"}})
             time.sleep(0.1)
 
-    def shot(self, path, settle=0.0):
-        """Takes a picture. With `settle`, waits until two pictures so many seconds apart are the same."""
+    def shot(self, path, settle=0.0, unlike=None, seconds=40):
+        """Takes a picture. With `settle`, waits until something is drawn and two pictures so many seconds
+        apart are the same, which also have to differ from the picture `unlike`."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        before = None
-        for _ in range(40):
+        unlike = Path(unlike).read_bytes() if unlike else None
+        before, end = None, time.time() + seconds
+        while True:
             self.ask("screendump", filename=str(path), format="png")
             now = path.read_bytes()
-            if not settle or now == before:
+            if not settle or time.time() > end or (now == before != unlike and not blank(now)):
                 return path
             before = now
             time.sleep(settle)
-        return path
 
     def close(self):
         if self.process.poll() is None:

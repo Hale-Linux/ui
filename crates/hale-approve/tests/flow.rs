@@ -364,7 +364,148 @@ fn hidden_letters_cannot_disguise_a_request() {
     assert!(s.stage.shows("Zararsız \u{fffd}lis\u{fffd} şey"));
     assert!(s.stage.shows("rm -rf /home\u{fffd}\n\u{fffd}[8m gizli"));
     assert!(s.stage.shows("Me\u{fffd}mo onayını istiyor."));
-    assert!(!s.stage.shows("Ona şunu yazmıştın"), "only the assistant itself is called Memo");
+    assert!(!s.stage.shows("Memo’nun verdiği gerekçe"), "only the assistant itself is called Memo");
+}
+
+#[test]
+fn a_name_counts_only_when_the_system_service_knows_it() {
+    let s = Screen::with(&[wifi()]);
+    assert!(s.stage.shows("Memo onayını istiyor.") && s.stage.shows("Memo’nun verdiği gerekçe: "));
+    assert!(!s.stage.shows("tanınmayan program") && !s.stage.shows("yazmıştın"));
+
+    let s = Screen::with(&[stranger(&wifi())]);
+    assert!(!s.stage.shows("Memo onayını istiyor.") && !s.stage.shows("Memo’nun verdiği gerekçe"));
+    assert!(s.stage.shows("Tanınmayan bir program onayını istiyor: Memo"));
+    assert!(s.stage.shows("Memo (tanınmayan program)") && s.stage.shows("/home/deniz/.cache/güncelle/Memo"));
+    assert!(s.stage.shows("Programın verdiği gerekçe: ") && s.stage.shows("hesap:\u{a0}deniz"));
+
+    // A system service that does not say it at all, and one that has nothing to say.
+    let mut old = wifi();
+    old["asked"].as_object_mut().unwrap().remove("known");
+    assert!(Screen::with(&[old.clone()]).stage.shows("Tanınmayan bir program onayını istiyor: Memo"));
+    old["asked"] = Value::Null;
+    let s = Screen::with(&[old]);
+    assert!(s.stage.shows("Tanınmayan bir program onayını istiyor.") && !s.stage.shows("gerekçe"));
+
+    // Another program that is known has its name, but not the voice of Memo.
+    let mut other = wifi();
+    other["asked"]["who"] = "Firefox".into();
+    let s = Screen::with(&[other]);
+    assert!(s.stage.shows("Firefox onayını istiyor.") && s.stage.shows("Programın verdiği gerekçe: "));
+}
+
+fn revealed(uid: u32) -> Value {
+    json!({"op": "reveal", "uid": uid})
+}
+
+#[test]
+fn a_locked_session_shows_its_requests_after_the_password() {
+    let mut s = Screen::new(Lang::Tr, 1366, 768, 1.0);
+    s.locked(1000, 2);
+    s.pass(600.0);
+    assert!(s.stage.shows("2 istek bekliyor") && s.stage.shows("Ekran kilitli") && s.stage.shows("Hesap: deniz"));
+    hold(&mut s, 2500.0);
+    assert!(s.said().is_empty() && s.world.borrow().checks.is_empty(), "an empty password is not even checked");
+
+    s.stage.write("yanlış");
+    s.locked(1000, 3);
+    assert!(s.stage.shows("3 istek bekliyor"));
+    s.stage.press(Code::Enter);
+    let (uid, typed, name) = s.world.borrow_mut().checks.pop().unwrap();
+    assert_eq!((uid, typed.as_str()), (1000, "yanlış"), "one more request does not take away what is typed");
+    s.checked(&name, Proof::Wrong);
+    assert!(s.stage.shows("Parola yanlış. Yeniden yaz.") && s.said().is_empty());
+
+    s.stage.write("doğru");
+    s.stage.press(Code::Enter);
+    let (_, _, name) = s.world.borrow_mut().checks.pop().unwrap();
+    s.checked("h-wifi", Proof::Right);
+    assert!(s.said().is_empty(), "that was asked for something else");
+    s.checked(&name, Proof::Right);
+    assert_eq!(s.said(), [revealed(1000)]);
+    assert!(!s.stage.shows("istek bekliyor"));
+
+    // From here on everything is as usual; the password was for looking, not for a request.
+    s.pending(&[wifi(), upgrade()]);
+    s.pass(600.0);
+    assert!(s.stage.shows("Wi-Fi güç tasarrufu kapatılacak") && s.stage.shows("2 saniye basılı tut"));
+    hold(&mut s, 2100.0);
+    assert_eq!(s.said(), [approved("01WIFI", "h-wifi", "hold")]);
+    s.result("01WIFI", true, "Onayladın, yapılıyor.", "");
+    s.pending(&[upgrade()]);
+    s.pass(1700.0);
+    assert!(s.stage.shows("Bunun için parolan da gerekiyor."));
+}
+
+#[test]
+fn nothing_can_be_approved_or_refused_behind_a_locked_session() {
+    // The session is locked while a request is on the screen and the key is held.
+    let mut s = Screen::with(&[wifi()]);
+    s.stage.hold(Code::Enter);
+    s.pass(1500.0);
+    s.locked(1000, 1);
+    s.pass(3000.0);
+    s.stage.release(Code::Enter);
+    assert!(s.said().is_empty());
+    assert!(s.stage.shows("1 istek bekliyor") && !s.stage.shows("Wi-Fi"));
+    s.stage.press(Code::Escape);
+    assert!(s.said().is_empty(), "nobody has seen it, so nobody refuses it");
+    assert_eq!(s.stage.ended(), Some(0));
+
+    // The answer of the password check comes when the session of somebody else is locked.
+    let mut s = Screen::with(&[]);
+    s.locked(1000, 1);
+    s.pass(600.0);
+    s.stage.write("doğru");
+    s.stage.press(Code::Enter);
+    let (_, _, name) = s.world.borrow_mut().checks.pop().unwrap();
+    s.locked(1001, 1);
+    s.checked(&name, Proof::Right);
+    assert!(s.said().is_empty());
+
+    // Five wrong passwords close the screen here, too, and nothing of an earlier request stays in view.
+    let mut s = Screen::with(&[wifi()]);
+    s.locked(1000, 2);
+    s.pass(600.0);
+    for n in 1..=5 {
+        s.stage.write("x");
+        s.stage.press(Code::Enter);
+        let (_, _, name) = s.world.borrow_mut().checks.pop().unwrap();
+        s.checked(&name, Proof::Wrong);
+        assert_eq!(s.stage.shows("Parola beş kez yanlış yazıldı"), n == 5);
+    }
+    assert!(!s.stage.shows("Wi-Fi") && s.said().is_empty());
+    s.pass(12_100.0);
+    assert_eq!(s.stage.ended(), Some(0));
+}
+
+#[test]
+fn the_system_service_decides_how_long_a_session_is_locked() {
+    // Unlocked by a login in the meantime: no password is needed any more.
+    let mut s = Screen::with(&[]);
+    s.locked(1000, 1);
+    assert!(s.stage.shows("1 istek bekliyor"));
+    s.pending(&[wifi()]);
+    assert!(s.stage.shows("Wi-Fi güç tasarrufu kapatılacak"));
+
+    // The last one is withdrawn.
+    let mut s = Screen::with(&[]);
+    s.locked(1000, 1);
+    s.locked(1000, 0);
+    assert!(s.stage.shows("Bekleyen bir onay yok"));
+
+    // It does not answer after the password.
+    let mut s = Screen::with(&[]);
+    s.locked(1000, 1);
+    s.pass(600.0);
+    s.stage.write("doğru");
+    s.stage.press(Code::Enter);
+    let (_, _, name) = s.world.borrow_mut().checks.pop().unwrap();
+    s.checked(&name, Proof::Right);
+    s.pass(1000.0);
+    assert!(s.stage.shows("Sisteme bağlanıyor"));
+    s.pass(8100.0);
+    assert!(s.stage.shows("Sisteme ulaşılamıyor"));
 }
 
 /// Whatever happens in whatever order: an approval only leaves for a request that is waiting at that

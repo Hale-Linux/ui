@@ -121,6 +121,18 @@ const STATES: &[State] = &[
         s.pending(&[wifi()]);
         s.stage.event(Event::Keyboard(false));
     }),
+    ("22-stranger", |s| s.pending(&[stranger(&wifi())])),
+    ("23-locked", |s| {
+        s.locked(1000, 2);
+        s.pass(600.0);
+    }),
+    ("24-locked-checking", |s| {
+        s.locked(1000, 1);
+        s.pass(600.0);
+        s.stage.write("gizli12");
+        s.stage.press(Code::Enter);
+        s.pass(700.0);
+    }),
 ];
 
 fn draw(state: &State, lang: Lang, (w, h, scale): (u32, u32, f32)) -> Screen {
@@ -168,9 +180,9 @@ fn every_state_looks_as_it_should_in_english() {
 #[test]
 fn it_looks_as_it_should_on_other_screens() {
     let pick = |names: &[&str]| -> Vec<State> { STATES.iter().filter(|s| names.contains(&s.0)).copied().collect() };
-    check(&pick(&["01-ask", "11-password-typed"]), Lang::Tr, (1920, 1080, 1.0));
+    check(&pick(&["01-ask", "11-password-typed", "22-stranger", "23-locked"]), Lang::Tr, (1920, 1080, 1.0));
     check(&pick(&["01-ask", "10-password"]), Lang::Tr, (1024, 768, 1.0));
-    check(&pick(&["15-long", "10-password"]), Lang::Tr, (800, 600, 1.0));
+    check(&pick(&["15-long", "10-password", "23-locked"]), Lang::Tr, (800, 600, 1.0));
     check(&pick(&["01-ask"]), Lang::Tr, (3840, 2160, 2.0));
     check(&pick(&["01-ask"]), Lang::Tr, (1080, 1920, 1.25));
 }

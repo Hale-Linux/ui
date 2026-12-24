@@ -9,10 +9,13 @@ hale-ui-demo plays the desktop on the first terminal, fake-haled the system serv
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+from PIL import Image
 
 from initramfs import Pack
 from machine import GPUS, Machine
@@ -42,6 +45,22 @@ def request(name, needs, title, minutes=5):
     }
 
 
+def vm_lines(text, wanted):
+    return [l for l in text.splitlines() if wanted in l]
+
+
+def speaks(path):
+    """Whether this is the approval screen, and something is written beside the big ring or in it."""
+    picture = Image.open(path).convert("RGB")
+    w, h = picture.size
+    red, _, blue = picture.getpixel((w // 100, h // 2))
+    if red < blue + 60:
+        return False  # not bronze
+    parts = ((0.05, 0.15, 0.45, 0.85), (0.57, 0.3, 0.87, 0.75))
+    crops = (picture.crop((int(a * w), int(b * h), int(c * w), int(d * h))) for a, b, c, d in parts)
+    return any(len(c.getcolors(1 << 24)) > 40 for c in crops)
+
+
 class Test:
     def __init__(self, vm, out, name):
         self.vm, self.out, self.name = vm, out, name
@@ -51,8 +70,8 @@ class Test:
         print(f"{'ok      ' if good else 'FAILED  '}{self.name}: {what}{f' ({more})' if more else ''}", flush=True)
         self.bad += not good
 
-    def shot(self, name, settle=0.4):
-        return self.vm.shot(self.out / f"{self.name}-{name}.png", settle=settle)
+    def shot(self, name, settle=0.4, unlike=None, seconds=40):
+        return self.vm.shot(self.out / f"{self.name}-{name}.png", settle=settle, unlike=unlike, seconds=seconds)
 
     def terminal(self):
         return self.vm.run("cat /sys/class/tty/tty0/active")
@@ -66,12 +85,22 @@ class Test:
         self.check(what, False, f"not within {seconds} s")
         return False
 
-    def opened(self, seconds=30):
-        """The screen is there and has drawn itself."""
-        if not self.until("the screen opens", lambda: self.terminal() != "tty1", seconds):
-            return False
-        time.sleep(1.5)
-        return True
+    def opened(self, seconds=30, to_read=True):
+        """The screen is there and, if it stays long enough `to_read`, says something. Until it does, the
+        last picture of the desktop stays on the monitor."""
+        now = lambda: self.vm.shot(self.out / "work" / self.name / "now.png", settle=0.3, seconds=2)
+        return (self.until("the screen opens", lambda: self.terminal() != "tty1", seconds)
+                and (not to_read or self.until("the screen says something", lambda: speaks(now()), seconds)))
+
+    def glimpse(self, name, seconds=30):
+        """Watches a screen that leaves by itself, and keeps the last picture on which it says something."""
+        path, best, end = self.out / f"{self.name}-{name}.png", None, time.time() + seconds
+        while time.time() < end and (best is None or self.terminal() != "tty1"):
+            if speaks(self.vm.shot(path)):
+                best = path.read_bytes()
+        if best:
+            path.write_bytes(best)
+        return best is not None
 
     def closed(self, seconds=30):
         return self.until("the desktop comes back", lambda: self.terminal() == "tty1" and not self.screen(), seconds)
@@ -82,6 +111,13 @@ class Test:
     def keeper(self):
         return self.vm.run("systemctl show -P MainPID hale-approve")
 
+    def watches(self, old="0"):
+        """Waits until the service, and not the one of before, listens to the keyboards."""
+        def listens():
+            pid = self.keeper()
+            return pid not in ("0", old) and "/dev/input/" in self.vm.run(f"ls -l /proc/{pid}/fd", check=False)
+        return self.until("the service listens to the keyboards", listens, 60)
+
     def offer(self, *items):
         self.vm.run(f"echo 'pending {json.dumps(items)}' > /run/commands")
 
@@ -89,6 +125,14 @@ class Test:
         """What the screen said since the last call, without its greetings."""
         lines = [l.split(" ", 1)[1] for l in self.vm.run("cat /run/heard; : > /run/heard").splitlines() if " {" in l]
         return [o for o in map(json.loads, lines) if o["op"] != "subscribe"]
+
+    def lawful(self):
+        """What SELinux had against the programs of Hale."""
+        denied = vm_lines(self.vm.run("journalctl -b -k -o cat --no-pager", 60), "avc:  denied")
+        ours = [l for l in denied if "hale" in l]
+        self.check("SELinux had nothing against it", not ours, "; ".join(ours[:5]))
+        if len(denied) > len(ours):
+            print(f"        and {len(denied) - len(ours)} times something against others, first: {denied[0]}")
 
     def memory(self):
         """Resident memory of the waiting program in KiB: all of it, and what is not shared with anybody."""
@@ -99,32 +143,30 @@ class Test:
 
 def play(t):
     vm = t.vm
-    t.until("the desktop is there", lambda: "display: " in vm.run("journalctl -b -u desktop", check=False), 90)
-    t.until("the service runs", lambda: vm.run("systemctl is-active hale-approve", check=False) == "active")
-    time.sleep(3)
-    before = t.shot("0-desktop").read_bytes()
+    desktop = t.shot("0-desktop")
     t.check("nobody opened it", t.terminal() == "tty1" and not t.screen())
+    t.check("SELinux watches", vm.run("getenforce") == "Enforcing", vm.run(f"tr -d '\\000' </proc/{t.keeper()}/attr/current; echo"))
     all_, own = t.memory()
     t.check("it rests in less than 6 MB", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
 
     vm.press(*CHORD)
-    t.opened()
-    t.shot("1-nothing")
+    t.check("the chord opens it, and it says that nothing waits", t.glimpse("1-nothing"))
     t.closed()
-    t.check("the chord opens it, and with nothing to do it leaves", t.heard() == [])
-    t.check("the desktop looks as before", t.shot("2-desktop").read_bytes() == before)
+    t.check("then it leaves", t.heard() == [])
+    t.check("the desktop looks as before", t.shot("2-desktop").read_bytes() == desktop.read_bytes())
 
     t.offer(request("one", "hold", "Birinci istek"), request("two", "hold", "İkinci istek"))
     vm.run("echo show > /run/commands")
     t.opened()
     t.shot("3-request")
     vm.down("ret")
-    time.sleep(1.2)
-    t.shot("4-held", settle=0)
-    vm.up("ret")
     time.sleep(1)
+    vm.up("ret")
+    time.sleep(2)
     t.check("letting go too early approves nothing", t.heard() == [])
     vm.down("ret")
+    time.sleep(1)
+    t.shot("4-held", settle=0)
     time.sleep(3)
     vm.up("ret")
     t.until("an approval", lambda: vm.run("grep -c approve /run/heard", check=False) != "0")
@@ -140,16 +182,15 @@ def play(t):
     vm.press(*CHORD)
     t.opened()
     vm.write("yanlis")
-    t.shot("6-password")
+    typed = t.shot("6-password")
     vm.press("ret")
-    time.sleep(5)
-    t.shot("7-wrong")
+    wrong = t.shot("7-wrong", settle=1.5, unlike=typed)  # the ring moves for as long as the check takes
     vm.write(PASSWORD)
+    typed = t.shot("8-password", unlike=wrong)
     vm.press("ret")
-    time.sleep(4)
-    t.shot("8-right")
+    t.shot("8-right", settle=1.5, unlike=typed)
     vm.down("ret")
-    time.sleep(3.5)
+    time.sleep(4)
     vm.up("ret")
     t.closed()
     heard = t.heard()
@@ -181,15 +222,14 @@ def play(t):
     old = t.keeper()
     vm.run(f"kill -9 {old} {t.screen()}")
     t.closed()
-    t.until("a new start", lambda: t.keeper() not in ("0", old))
+    t.watches(old)
     t.check("when both are killed at once", t.terminal() == "tty1")
-    time.sleep(1)
     vm.press(*CHORD)
     t.opened()
     vm.run("systemctl stop hale-approve", 40)
     t.check("when the service is stopped", t.terminal() == "tty1" and not t.screen())
     vm.run("systemctl start hale-approve")
-    time.sleep(1)
+    t.watches()
 
     # A keyboard that comes later counts, too.
     vm.ask("device_add", driver="usb-kbd", id="late", bus="usb.0")
@@ -204,64 +244,96 @@ def play(t):
 
     for _ in range(5):
         vm.press(*CHORD)
-        t.opened()
+        t.opened(to_read=False)
         t.closed()
     all_, own = t.memory()
     t.check("it stays small", all_ < 6144, f"{all_} KiB resident, {own} KiB of its own")
     log = vm.run("journalctl -b -u hale-approve -o cat")
     print("\n".join(f"        {l}" for l in log.splitlines()))
     t.check("nothing panicked", "panicked" not in log)
+    t.lawful()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def person(pack, tree, prefix=""):
+    """Somebody with a password who may administer the computer."""
+    hashed = subprocess.run(["openssl", "passwd", "-6", "-salt", "hale", PASSWORD], capture_output=True, text=True, check=True).stdout.strip()
+    old = lambda name: (Path(tree) / "etc" / name).read_text()
+    pack.text(prefix + "etc/passwd", old("passwd") + "deniz:x:1000:1000:Deniz:/home/deniz:/usr/bin/bash\n")
+    pack.text(prefix + "etc/group", re.sub("(?m)^wheel:.*$", "wheel:x:10:deniz", old("group")) + "deniz:x:1000:\n")
+    pack.text(prefix + "etc/shadow", f"root:*:20000:0:99999:7:::\ndeniz:{hashed}:20000:0:99999:7:::\n", 0)
+    pack.text(prefix + "etc/vconsole.conf", "KEYMAP=us\nXKBLAYOUT=us\n")
+    pack.text(prefix + "etc/locale.conf", "LANG=tr_TR.UTF-8\n")
+
+
+def prepare(args, gpu, services):
+    """An archive with the installed screen, a desktop, a person with a password, and these services."""
+    pack = Pack(args.tree)
+    pack.base()
+    pack.systemd()
+    pack.selinux()
+    pack.folder(args.installed)
+    pack.outside(args.demo, "usr/bin/hale-ui-demo")
+    pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in "env faildelay unix deny permit localuser succeed_if faillock".split()),
+             "usr/bin/unix_chkpwd", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
+    person(pack, args.tree)
+    units = "usr/lib/systemd/system"
+    for name, text in {"desktop.service": DESKTOP, **services}.items():
+        if text:
+            pack.text(f"{units}/{name}", text)
+        pack.link(f"{units}/multi-user.target.wants/{name}", f"../{name}")
+    pack.link(f"{units}/multi-user.target.wants/hale-approve.service", "../hale-approve.service")
+    pack.module("uinput", "usbhid", *GPUS[gpu][2])
+    return pack
+
+
+def lit(t):
+    return "display: " in t.vm.run("journalctl -b -u desktop", check=False)
+
+
+def boot(args, gpu, pack, play, ready=lit, patience=300, append="", **more):
+    """Starts the machine, plays the test in it, keeps its journal and returns how much went wrong."""
+    out = Path(args.out)
+    work = out / "work" / gpu
+    work.mkdir(parents=True, exist_ok=True)
+    initrd = pack.write(work / "initramfs.cpio")
+    size = tuple(int(v) for v in args.size.split("x"))
+    started = time.time()
+    extra = ("-device", "qemu-xhci,id=usb", *more.pop("extra", ()))
+    with Machine(pack.vmlinuz, initrd, work, gpu=gpu, size=size, append=f"systemd.show_status=0 {append}", extra=extra, **more) as vm:
+        vm.shell_ready(patience)
+        print(f"{gpu}: up after {time.time() - started:.0f} s, {initrd.stat().st_size >> 20} MiB", flush=True)
+        t = Test(vm, out, gpu)
+        try:
+            t.until("the desktop is there", lambda: ready(t), patience)
+            t.watches()
+            time.sleep(1)
+            play(t)
+        finally:
+            (work / "journal.log").write_text(vm.run("journalctl -b --no-pager", 60, check=False))
+        return t.bad
+
+
+def arguments(description, out):
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("gpus", nargs="*", default=["virtio"])
     parser.add_argument("--tree", required=True)
     parser.add_argument("--installed", required=True)
-    parser.add_argument("--examples", required=True)
     parser.add_argument("--demo", required=True)
-    parser.add_argument("--out", default="tests/out/approve-vm")
+    parser.add_argument("--out", default=out)
     parser.add_argument("--size", default="1920x1080")
+    return parser
+
+
+def main():
+    parser = arguments(__doc__, "tests/out/approve-vm")
+    parser.add_argument("--examples", required=True)
     args = parser.parse_args()
     bad = 0
     for gpu in args.gpus:
-        pack = Pack(args.tree)
-        pack.base()
-        pack.systemd()
-        pack.folder(args.installed)
-        pack.outside(args.demo, "usr/bin/hale-ui-demo")
+        pack = prepare(args, gpu, {"fake-haled.service": HALED})
         for name in ("fake-haled", "inject"):
             pack.outside(Path(args.examples) / name, f"usr/bin/{name}")
-        pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in "env faildelay unix deny permit localuser succeed_if faillock".split()),
-                 "usr/bin/unix_chkpwd", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
-        hashed = subprocess.run(["openssl", "passwd", "-6", "-salt", "hale", PASSWORD], capture_output=True, text=True, check=True).stdout.strip()
-        users = (Path(args.tree) / "etc/passwd").read_text()
-        pack.text("etc/passwd", users + "deniz:x:1000:1000:Deniz:/home/deniz:/usr/bin/bash\n")
-        pack.text("etc/shadow", f"root:*:20000:0:99999:7:::\ndeniz:{hashed}:20000:0:99999:7:::\n", 0)
-        pack.text("etc/vconsole.conf", "KEYMAP=us\nXKBLAYOUT=us\n")
-        pack.text("etc/locale.conf", "LANG=tr_TR.UTF-8\n")
-        units = "usr/lib/systemd/system"
-        pack.text(f"{units}/desktop.service", DESKTOP)
-        pack.text(f"{units}/fake-haled.service", HALED)
-        for unit in ("desktop", "fake-haled", "hale-approve"):
-            pack.link(f"{units}/multi-user.target.wants/{unit}.service", f"../{unit}.service")
-        pack.module("uinput", "usbhid", *GPUS[gpu][2])
-        out = Path(args.out)
-        work = out / "work" / gpu
-        work.mkdir(parents=True, exist_ok=True)
-        initrd = pack.write(work / "initramfs.cpio")
-        size = tuple(int(v) for v in args.size.split("x"))
-        started = time.time()
-        with Machine(pack.vmlinuz, initrd, work, gpu=gpu, size=size, append="systemd.show_status=0",
-                     extra=("-device", "qemu-xhci,id=usb")) as vm:
-            vm.shell_ready(300)
-            print(f"{gpu}: up after {time.time() - started:.0f} s, {initrd.stat().st_size >> 20} MiB")
-            t = Test(vm, out, gpu)
-            try:
-                play(t)
-            finally:
-                (work / "journal.log").write_text(vm.run("journalctl -b --no-pager", 60, check=False))
-            bad += t.bad
+        bad += boot(args, gpu, pack, play)
     sys.exit(1 if bad else 0)
 
 

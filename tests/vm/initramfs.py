@@ -16,9 +16,21 @@ LIBRARIES = ("usr/lib64", "usr/lib64/systemd", "usr/lib")
 INIT = """#!/usr/bin/bash
 export PATH=/usr/bin:/usr/sbin HOME=/root LANG=C.UTF-8
 mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t tmpfs run /run
-mkdir -p /dev/pts /run/hale; mount -t devpts pts /dev/pts
+mkdir -p /dev/pts /run/hale /run/user; mount -t devpts pts /dev/pts
 exec </dev/ttyS0 >/dev/ttyS0 2>&1
 while read -r m; do insmod "$m" || echo "module $m failed"; done </modules
+if [ -d /etc/selinux/targeted ]; then
+    # The first root of a kernel cannot carry labels, so everything moves to a second one. The rules are in
+    # force once every file has its label; systemd reads the real settings and sees to that.
+    mount -t selinuxfs selinuxfs /sys/fs/selinux
+    mkdir /sysroot; mount -t tmpfs -o mode=755 root /sysroot
+    for f in /*; do case $f in /dev|/proc|/sys|/run|/sysroot) mkdir -p "/sysroot$f";; *) cp -a "$f" /sysroot/;; esac; done
+    printf 'SELINUX=permissive\nSELINUXTYPE=targeted\n' >/etc/selinux/config
+    load_policy -i
+    setfiles -F -r /sysroot /etc/selinux/targeted/contexts/files/file_contexts /sysroot
+    setfiles -F /etc/selinux/targeted/contexts/files/file_contexts /dev /run
+    exec switch_root /sysroot /usr/lib/systemd/systemd
+fi
 [ -x /usr/lib/systemd/systemd ] && exec /usr/lib/systemd/systemd
 [ -c /dev/ttyS1 ] && setsid bash --norc /shell.sh </dev/ttyS1 >/dev/ttyS1 2>&1 &
 if [ -x /usr/lib/systemd/systemd-udevd ]; then
@@ -30,6 +42,22 @@ echo "vm: ready"
 . /test.sh
 echo "vm: over"
 sync; echo o >/proc/sysrq-trigger; sleep 5
+"""
+
+# The whole tree as the root of a system: read over 9p, with everything written kept in memory.
+WHOLE = """#!/usr/bin/bash
+export PATH=/usr/bin
+mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t tmpfs run /run
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+while read -r m; do insmod "$m" || echo "module $m failed"; done </modules
+mkdir -p /tree /over /sysroot
+mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=1048576,cache=loose tree /tree
+mount -t tmpfs over /over; mkdir /over/up /over/work
+mount -t overlay -o lowerdir=/tree,upperdir=/over/up,workdir=/over/work root /sysroot
+cp -a /extra/. /sysroot/
+chown -R 1000:1000 /sysroot/var/home/*
+umount /run
+exec switch_root /sysroot /usr/lib/systemd/systemd
 """
 
 # Runs what the second serial line sends, see Machine.run.
@@ -74,6 +102,7 @@ class Pack:
         versions = sorted(p.name for p in (self.tree / "usr/lib/modules").iterdir())
         self.kernel = kernel or versions[-1]
         self.modules = []
+        self.init = INIT
         for name in ("dev", "proc", "sys", "run", "tmp", "root", "etc", "var"):
             self.files[name] = (stat.S_IFDIR | 0o755, b"")
         for name, to in (("bin", "usr/bin"), ("sbin", "usr/bin"), ("lib", "usr/lib"), ("lib64", "usr/lib64")):
@@ -214,6 +243,25 @@ class Pack:
         self.files["var/log"] = self.files["var/lib"] = self.files["var/tmp"] = (stat.S_IFDIR | 0o755, b"")
         self.link("var/run", "/run")
 
+    def selinux(self):
+        """The rules of the tree, in force as its settings say, with the right label on every file."""
+        self.add("etc/selinux/config", "etc/selinux/targeted/policy", "etc/selinux/targeted/contexts", "etc/selinux/targeted/seusers",
+                 "etc/selinux/targeted/setrans.conf", "usr/bin/load_policy", "usr/bin/setfiles", "usr/bin/getenforce",
+                 "usr/bin/switch_root", "usr/bin/cp")
+
+    def whole(self):
+        """Boots the tree itself instead of a selection from it. What is packed under `extra/` is laid over
+        it. The machine needs the tree as well, see `share`."""
+        self.add("usr/bin/switch_root", "usr/bin/cp", "usr/bin/chown", "usr/bin/umount")
+        self.module("9p", "9pnet_virtio", "overlay")
+        self.init = WHOLE
+        self.text("extra/shell.sh", SHELL)
+        self.text("extra/etc/systemd/system/shell.service", SHELL_UNIT)
+
+    def share(self):
+        """What QEMU has to be told for `whole`."""
+        return ("-virtfs", f"local,path={self.tree},mount_tag=tree,security_model=none,readonly=on,multidevs=remap")
+
     def folder(self, source, name=""):
         """Everything in a folder outside of the tree, such as the DESTDIR of a make install."""
         for path in sorted(Path(source).rglob("*")):
@@ -222,7 +270,7 @@ class Pack:
 
     def write(self, target, test=""):
         """Writes the archive. `test` is the shell script that runs once the devices are there."""
-        self.text("init", INIT, 0o755)
+        self.text("init", self.init, 0o755)
         self.text("shell.sh", SHELL)
         self.text("test.sh", test)
         self.text("modules", "".join(f"/modules.d/{Path(m).name.removesuffix('.xz')}\n" for m in self.modules))

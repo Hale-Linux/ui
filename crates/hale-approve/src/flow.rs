@@ -2,10 +2,14 @@
 //!
 //! One rule stands above the rest: an approval only ever leaves for exactly the request that is on the
 //! screen, read to its end, unchanged, not expired, and with the password where one is asked for.
+//!
+//! While the session is locked, only the number of requests is known here. The password of the person whose
+//! session it is opens them.
 
+pub use crate::page::{Asking, Closed, End, Page, Step};
 use crate::{
     pam::Proof,
-    wire::{Event, Needs, Order, Pending},
+    wire::{Event, Locked, Needs, Order, Pending},
 };
 use hale_ui::{App, Code, Cx, Env, Key, Node, Press, Secret, Sender, Words, t};
 
@@ -55,9 +59,10 @@ pub enum Msg {
     Reveal,
     /// Check the password.
     Submit,
-    /// The password was checked for the request with this hash.
+    /// The password was checked for what was on the screen under this name: the hash of a request, or the
+    /// locked session.
     Checked {
-        /// The request that was on the screen.
+        /// What the password was asked for.
         hash: String,
         /// What came out.
         proof: Proof,
@@ -71,114 +76,13 @@ pub enum Msg {
     },
 }
 
-/// Where the person is with the request on the screen.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// Typing the password.
-    Password {
-        /// What is typed.
-        typed: Secret,
-        /// It can be read.
-        shown: bool,
-        /// What was wrong with the last one.
-        wrong: Words,
-    },
-    /// The password, so many letters long, is being checked.
-    Checking(usize),
-    /// The key can be held.
-    Hold,
-}
-
-/// The request on the screen.
-#[derive(Clone, Debug)]
-pub struct Asking {
-    /// Exactly what is shown.
-    pub item: Pending,
-    /// What comes next.
-    pub step: Step,
-    /// The password was right for this very request.
-    pub proven: bool,
-    /// It is not the same any more as a moment ago.
-    pub changed: bool,
-}
-
-impl Asking {
-    fn new(item: Pending, changed: bool) -> Self {
-        let step = match item.needs {
-            Needs::Hold => Step::Hold,
-            Needs::Password => Step::typing(Words::default()),
-        };
-        Self { item, step, proven: false, changed }
-    }
-}
-
-impl Step {
-    fn typing(wrong: Words) -> Self {
-        Step::Password { typed: Secret::default(), shown: false, wrong }
-    }
-}
-
-/// How something ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum End {
-    /// Approved.
-    Yes,
-    /// Refused; nothing changed.
-    No,
-    /// Something did not work.
-    Bad,
-}
-
-/// What the screen shows.
-#[derive(Clone, Debug)]
-pub enum Page {
-    /// The system service has not said anything yet. `true`: this takes longer than it should.
-    Opening(bool),
-    /// A request.
-    Asking(Box<Asking>),
-    /// The answer is on its way.
-    Sent {
-        /// The request.
-        id: String,
-        /// The person agreed.
-        yes: bool,
-    },
-    /// How it ended.
-    Said {
-        /// Well or not.
-        end: End,
-        /// In a few words.
-        title: Words,
-        /// What else to know.
-        text: Words,
-        /// The screen closes even when more is waiting.
-        last: bool,
-    },
-    /// Nothing is waiting.
-    Nothing,
-}
-
-impl Page {
-    /// How long it stays without a key.
-    fn time(&self) -> Option<f64> {
-        match self {
-            Page::Opening(false) => Some(700.0),
-            Page::Opening(true) => Some(8000.0),
-            Page::Asking(_) => None,
-            Page::Sent { .. } => Some(20_000.0),
-            Page::Said { end: End::Yes, .. } => Some(1600.0),
-            Page::Said { end: End::No, .. } => Some(1300.0),
-            Page::Said { end: End::Bad, .. } => Some(12_000.0),
-            Page::Nothing => Some(3000.0),
-        }
-    }
-}
-
 /// The program behind the screen.
 pub struct Flow<O> {
     pub(crate) outside: O,
     /// Everything the system service says is waiting.
     items: Vec<Pending>,
+    /// It keeps the requests back, because the session is locked.
+    locked: Option<Locked>,
     /// Requests that are settled as far as this screen is concerned.
     settled: Vec<String>,
     /// The last request that was shown; it stays in view while its answer is on the way.
@@ -195,7 +99,7 @@ impl<O: Outside> Flow<O> {
     pub fn new(outside: O) -> Self {
         let page = Page::Opening(false);
         let (items, settled) = (Vec::new(), Vec::new());
-        Self { outside, items, settled, last: None, page, turn: 0, since: 0.0, tries: 0, deaf: 0 }
+        Self { outside, items, locked: None, settled, last: None, page, turn: 0, since: 0.0, tries: 0, deaf: 0 }
     }
 
     /// What is on the screen.
@@ -238,6 +142,11 @@ impl<O: Outside> Flow<O> {
 
     /// The oldest request that still waits, or the end.
     fn next(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(locked) = self.locked.filter(|l| l.count > 0) {
+            // Nothing that was seen before stays in view.
+            self.last = None;
+            return self.turn_to(Page::Closed(Box::new(Closed::new(locked))), cx);
+        }
         let oldest = self.waiting().min_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id))).cloned();
         match oldest {
             Some(item) => self.turn_to(Page::Asking(Box::new(Asking::new(item, false))), cx),
@@ -266,9 +175,22 @@ impl<O: Outside> Flow<O> {
         match event {
             // The screen is open already.
             Event::Show => {}
+            Event::Locked(locked) => {
+                self.items.clear();
+                self.locked = Some(locked);
+                match &mut self.page {
+                    // One more or one less: what is typed stays.
+                    Page::Closed(c) if c.locked.uid == locked.uid && locked.count > 0 => c.locked = locked,
+                    Page::Nothing if locked.count == 0 => {}
+                    Page::Sent { .. } | Page::Said { .. } => {}
+                    _ => self.next(cx),
+                }
+            }
             Event::Pending(items) => {
                 self.items = items;
+                self.locked = None;
                 match &self.page {
+                    Page::Closed(_) => self.next(cx),
                     Page::Opening(_) | Page::Nothing => {
                         if matches!(self.page, Page::Opening(_)) || self.waiting().next().is_some() {
                             self.next(cx);
@@ -358,41 +280,66 @@ impl<O: Outside> Flow<O> {
     }
 
     fn submit(&mut self, cx: &mut Cx<Msg>) {
-        let Page::Asking(a) = &mut self.page else { return };
-        let Step::Password { typed, .. } = &a.step else { return };
+        let Some((uid, name)) = self.page.proof() else { return };
+        let Some(step) = self.page.step() else { return };
+        let Step::Password { typed, .. } = &*step else { return };
         if typed.reveal().is_empty() {
             return;
         }
         let typed = typed.clone();
-        a.step = Step::Checking(typed.len());
-        self.outside.check(a.item.uid, typed, a.item.hash.clone(), cx.sender());
+        *step = Step::Checking(typed.len());
+        self.outside.check(uid, typed, name, cx.sender());
     }
 
     fn checked(&mut self, hash: &str, proof: &Proof, cx: &mut Cx<Msg>) {
-        let Page::Asking(a) = &mut self.page else { return };
-        if !matches!(a.step, Step::Checking(_)) || a.item.hash != hash {
+        if self.page.proof().is_none_or(|(_, name)| name != hash) {
+            return;
+        }
+        if !matches!(self.page.step(), Some(Step::Checking(_))) {
             return;
         }
         let wrong = match proof {
-            Proof::Right => {
-                (a.proven, a.step) = (true, Step::Hold);
-                self.since = cx.now();
-                return;
-            }
+            Proof::Right => return self.proven(cx),
             Proof::Wrong => t("Parola yanlış. Yeniden yaz.", "Wrong password. Type it again."),
             Proof::Broken(_) => {
                 t("Parola denetlenemedi. Yeniden dene.", "The password could not be checked. Try again.")
             }
         };
-        a.step = Step::typing(wrong);
+        self.page.step().into_iter().for_each(|s| *s = Step::typing(wrong.clone()));
         self.tries += 1;
         if self.tries >= TRIES {
             let title = t("Parola beş kez yanlış yazıldı", "The password was wrong five times");
-            let text = t(
-                "Hiçbir şey değişmedi. İstek beklemeye devam ediyor.",
-                "Nothing was changed. The request is still waiting.",
-            );
+            let text = match &self.page {
+                Page::Closed(c) if c.locked.count > 1 => t(
+                    "Hiçbir şey değişmedi. İstekler beklemeye devam ediyor.",
+                    "Nothing was changed. The requests are still waiting.",
+                ),
+                _ => t(
+                    "Hiçbir şey değişmedi. İstek beklemeye devam ediyor.",
+                    "Nothing was changed. The request is still waiting.",
+                ),
+            };
             self.turn_to(Page::Said { end: End::Bad, title, text, last: true }, cx);
+        }
+    }
+
+    /// The password was right.
+    fn proven(&mut self, cx: &mut Cx<Msg>) {
+        match &mut self.page {
+            Page::Asking(a) => {
+                (a.proven, a.step) = (true, Step::Hold);
+                self.since = cx.now();
+            }
+            // Now the system service says what is waiting.
+            Page::Closed(c) => {
+                let uid = c.locked.uid;
+                if self.outside.tell(&Order::Reveal { uid }) {
+                    self.turn_to(Page::Opening(false), cx);
+                } else {
+                    self.lost(cx);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -423,7 +370,7 @@ impl<O: Outside> Flow<O> {
             // No word about a refusal is as good as a refusal: nothing was approved.
             Page::Sent { .. } | Page::Nothing | Page::Said { last: true, .. } => self.leave(cx),
             Page::Said { .. } => self.next(cx),
-            Page::Asking(_) => {}
+            Page::Asking(_) | Page::Closed(_) => {}
         }
     }
 }
@@ -454,8 +401,7 @@ impl<O: Outside + 'static> App for Flow<O> {
             Msg::Due(_) => {}
             Msg::Typed(new) => {
                 let ready = self.settled_in(cx.now());
-                if let Page::Asking(a) = &mut self.page
-                    && let Step::Password { typed, wrong, .. } = &mut a.step
+                if let Some(Step::Password { typed, wrong, .. }) = self.page.step()
                     && ready
                 {
                     *typed = new;
@@ -463,9 +409,7 @@ impl<O: Outside + 'static> App for Flow<O> {
                 }
             }
             Msg::Reveal => {
-                if let Page::Asking(a) = &mut self.page
-                    && let Step::Password { shown, .. } = &mut a.step
-                {
+                if let Some(Step::Password { shown, .. }) = self.page.step() {
                     *shown = !*shown;
                 }
             }
@@ -481,7 +425,8 @@ impl<O: Outside + 'static> App for Flow<O> {
         }
         match (key.code, &self.page) {
             (Code::Escape, Page::Asking(_)) => self.refuse(cx),
-            (Code::Escape, Page::Opening(true)) => self.leave(cx),
+            // What is not known cannot be refused either; it keeps waiting.
+            (Code::Escape, Page::Opening(true) | Page::Closed(_)) => self.leave(cx),
             (Code::Escape | Code::Enter, Page::Said { .. } | Page::Nothing) => self.go_on(cx),
             _ => {}
         }
