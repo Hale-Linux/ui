@@ -9,7 +9,11 @@ use crate::{
     geom::Px,
     input::{Code, Event, Key, Mods, Press},
 };
-use std::{fs::File, io::BufWriter, path::Path};
+use std::{
+    fs::File,
+    io::{BufReader, BufWriter},
+    path::Path,
+};
 
 /// Plays a program without a display.
 pub struct Stage<A: App> {
@@ -169,13 +173,127 @@ impl<A: App> Stage<A> {
 
     /// Writes the picture as a PNG file.
     pub fn save(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        if let Some(dir) = path.as_ref().parent() {
-            std::fs::create_dir_all(dir)?;
+        write(path.as_ref(), self.width as u32, self.height as u32, &self.rgba())
+    }
+
+    /// Compares the picture with the one kept under `path`. When they differ, `*.actual.png` and
+    /// `*.diff.png` are written beside it and the error says how much is different.
+    ///
+    /// With `HALE_UI_ACCEPT=1` in the environment the kept picture is replaced instead. It has fewer
+    /// shades than the real one, which makes it four times smaller; the comparison knows that.
+    pub fn compare(&self, path: impl AsRef<Path>) -> Result<(), String> {
+        let (path, now) = (path.as_ref(), self.rgba());
+        let (w, h) = (self.width as u32, self.height as u32);
+        let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+        if std::env::var_os("HALE_UI_ACCEPT").is_some_and(|v| v == "1") {
+            let fewer: Vec<u8> = now.iter().map(|v| rounded(*v)).collect();
+            return write(path, w, h, &fewer).map_err(failed);
         }
-        let mut png = png::Encoder::new(BufWriter::new(File::create(path)?), self.width as u32, self.height as u32);
+        let kept = read(path).map_err(failed)?;
+        let (actual, diff) = (path.with_extension("actual.png"), path.with_extension("diff.png"));
+        if (kept.0, kept.1) != (w, h) {
+            write(&actual, w, h, &now).map_err(failed)?;
+            return Err(format!("{}: {w}x{h} instead of {}x{}", path.display(), kept.0, kept.1));
+        }
+        let mut marks = vec![0; now.len()];
+        let mut count = 0;
+        let (now4, kept4) = (now.as_chunks::<4>().0, kept.2.as_chunks::<4>().0);
+        for ((mark, a), b) in marks.as_chunks_mut::<4>().0.iter_mut().zip(now4).zip(kept4) {
+            let different = a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > STEP);
+            count += usize::from(different);
+            let grey = 235 - (255 - a[1]) / 8;
+            *mark = if different { [220, 0, 60, 255] } else { [grey, grey, grey, 255] };
+        }
+        if count == 0 {
+            let _ = (std::fs::remove_file(actual), std::fs::remove_file(diff));
+            return Ok(());
+        }
+        write(&actual, w, h, &now).and_then(|()| write(&diff, w, h, &marks)).map_err(failed)?;
+        Err(format!("{}: {count} pixels are different, see {}", path.display(), diff.display()))
+    }
+}
+
+/// Kept pictures have only multiples of this.
+const STEP: u8 = 16;
+
+fn rounded(v: u8) -> u8 {
+    v.saturating_add(STEP / 2) / STEP * STEP
+}
+
+fn write(path: &Path, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut shades: Vec<[u8; 4]> = Vec::new();
+    let few = rgba.as_chunks::<4>().0.iter().all(|p| {
+        if !shades.contains(p) {
+            shades.push(*p);
+        }
+        shades.len() <= 128 && p[3] == 255
+    });
+    let mut png = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
+    png.set_depth(png::BitDepth::Eight);
+    png.set_compression(png::Compression::High);
+    let bad = |e: png::EncodingError| std::io::Error::other(e);
+    if few {
+        let index = |p: &[u8; 4]| shades.iter().position(|s| s == p).unwrap_or_default() as u8;
+        let data: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(index).collect();
+        png.set_color(png::ColorType::Indexed);
+        png.set_palette(shades.iter().flat_map(|s| [s[0], s[1], s[2]]).collect::<Vec<u8>>());
+        png.set_filter(png::Filter::NoFilter);
+        png.write_header().map_err(bad)?.write_image_data(&data).map_err(bad)
+    } else {
         png.set_color(png::ColorType::Rgba);
-        png.set_depth(png::BitDepth::Eight);
-        let bad = |e: png::EncodingError| std::io::Error::other(e);
-        png.write_header().map_err(bad)?.write_image_data(&self.rgba()).map_err(bad)
+        png.write_header().map_err(bad)?.write_image_data(rgba).map_err(bad)
+    }
+}
+
+/// Width, height and RGBA bytes of a PNG file.
+fn read(path: &Path) -> std::io::Result<(u32, u32, Vec<u8>)> {
+    let bad = |e: png::DecodingError| std::io::Error::other(e);
+    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(bad)?;
+    let size = reader.output_buffer_size().ok_or_else(|| std::io::Error::other("the picture is too large"))?;
+    let mut data = vec![0; size];
+    let info = reader.next_frame(&mut data).map_err(bad)?;
+    if info.color_type != png::ColorType::Rgba {
+        return Err(std::io::Error::other("the picture has no colours"));
+    }
+    data.truncate(info.buffer_size());
+    Ok((info.width, info.height, data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prelude::*;
+
+    struct Page(f32);
+
+    impl App for Page {
+        type Msg = ();
+
+        fn view(&self, _: &Env) -> Node<()> {
+            stack([ring(RingState::Waiting).size(60.0).shift(self.0, 0.0)]).fill().back(Ink::Sky)
+        }
+
+        fn update(&mut self, (): (), _: &mut Cx<()>) {}
+    }
+
+    #[test]
+    fn a_kept_picture_notices_every_change() {
+        let dir = std::env::temp_dir().join(format!("hale-ui-compare-{}", std::process::id()));
+        let stage = |x| Stage::new(Page(x), 80, 60, 1.0, Options::default());
+        let path = dir.join("ring.png");
+        assert!(stage(0.0).compare(&path).is_err(), "there is nothing to compare with yet");
+        let fewer: Vec<u8> = stage(0.0).rgba().iter().map(|v| rounded(*v)).collect();
+        write(&path, 80, 60, &fewer).unwrap();
+        assert_eq!(stage(0.0).compare(&path), Ok(()));
+        assert!(stage(0.5).compare(&path).unwrap_err().contains("pixels are different"));
+        assert!(dir.join("ring.actual.png").exists() && dir.join("ring.diff.png").exists());
+        assert_eq!(stage(0.0).compare(&path), Ok(()));
+        assert!(!dir.join("ring.diff.png").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

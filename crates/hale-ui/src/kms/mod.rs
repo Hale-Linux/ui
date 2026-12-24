@@ -12,6 +12,8 @@ mod keys;
 #[cfg(feature = "pointer")]
 mod mice;
 mod output;
+// Without the feature there is no pointer to move, but the outputs still know how to draw one.
+#[cfg_attr(not(feature = "pointer"), allow(dead_code))]
 mod pointer;
 mod seat;
 mod sys;

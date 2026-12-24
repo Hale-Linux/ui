@@ -359,6 +359,7 @@ impl<A: App> Engine<A> {
     }
 
     /// The middle of what can be seen of a component.
+    #[cfg(feature = "headless")]
     pub(crate) fn center_of(&self, id: Id) -> Option<(f32, f32)> {
         self.region(id).map(|r| (r.clip.x + r.clip.w / 2.0, r.clip.y + r.clip.h / 2.0))
     }
