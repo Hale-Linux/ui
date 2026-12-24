@@ -280,7 +280,7 @@ impl<M> Node<M> {
         self
     }
 
-    /// Where it sits in a [`stack`].
+    /// Where it sits in a [`stack!`](crate::stack!).
     pub fn at(mut self, x: Align, y: Align) -> Self {
         self.style.at = (x, y);
         self
