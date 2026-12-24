@@ -21,6 +21,8 @@ pub struct Tongue {
 #[derive(Debug)]
 struct Gaps {
     parts: Vec<String>,
+    /// Which gaps take nothing but a number.
+    counts: Vec<bool>,
     to: String,
     /// Letters outside the gaps.
     own: usize,
@@ -33,15 +35,17 @@ const DEEP: u8 = 4;
 
 impl Tongue {
     /// The language `code`, such as `de`, with pairs of an English text and its translation. `{}` stands
-    /// for anything; the translation names the gaps `{}` in the same order, or `{0}`, `{1}` in another.
+    /// for anything and `{#}` for a whole number only, so that `{#} partitions` does not swallow a sentence
+    /// that ends in “2 partitions”; the translation names the gaps `{}` in the same order, or `{0}`, `{1}` in another.
     pub fn new<E: Into<String>, T: Into<String>>(code: &str, pairs: impl IntoIterator<Item = (E, T)>) -> Self {
         let (mut whole, mut gaps) = (HashMap::new(), Vec::new());
         for (en, to) in pairs {
             let (en, to) = (en.into(), to.into());
-            if en.contains("{}") {
-                let parts: Vec<String> = en.split("{}").map(str::to_owned).collect();
+            if en.contains("{}") || en.contains("{#}") {
+                let counts: Vec<bool> = en.match_indices('{').map(|(at, _)| en[at..].starts_with("{#}")).collect();
+                let parts: Vec<String> = en.replace("{#}", "{}").split("{}").map(str::to_owned).collect();
                 let own = parts.iter().map(|p| p.chars().filter(|c| c.is_alphabetic()).count()).sum();
-                gaps.push(Gaps { parts, to, own });
+                gaps.push(Gaps { parts, counts, to, own });
             } else {
                 whole.insert(en, to);
             }
@@ -114,7 +118,8 @@ impl Tongue {
         found.push(rest.strip_suffix(last.as_str())?);
         // A joint in the middle of a long sentence joins nothing.
         let long = |f: &&str| f.is_empty() || gaps.own < JOINT && f.split(' ').count() > 6;
-        if found.iter().any(long) {
+        let number = |f: &str| f.bytes().all(|b| b.is_ascii_digit());
+        if found.iter().any(long) || found.iter().zip(&gaps.counts).any(|(f, count)| *count && !number(f)) {
             return None;
         }
         let words: Vec<String> = found.iter().map(|f| self.inside(f, depth + 1)).collect();
@@ -160,7 +165,7 @@ mod tests {
             [
                 ("Continue", "Weiter"),
                 ("Windows", "Windows"),
-                ("2 partitions", "2 Partitionen"),
+                ("{#} partitions", "{} Partitionen"),
                 ("Nothing was written.", "Es wurde nichts geschrieben."),
                 ("The disk is full.", "Die Platte ist voll."),
                 ("{} and {}", "{} und {}"),
@@ -198,8 +203,9 @@ mod tests {
 
     #[test]
     fn nonsense_does_no_harm() {
-        let odd = Tongue::new("xx", [("{}{}", "{9}"), ("a {} b", "{x"), ("{} and {}", "{")]);
-        for text in ["", "a", "a  b", "a c b", "x and y", "{}", ". . . ", "ı and ş. ğ"] {
+        let odd =
+            Tongue::new("xx", [("{}{}", "{9}"), ("{#", "{#}"), ("{ {#}", "{}"), ("a {} b", "{x"), ("{} and {}", "{")]);
+        for text in ["", "a", "a  b", "a c b", "x and y", "{}", ". . . ", "ı and ş. ğ", "{ 1"] {
             odd.say(text);
         }
     }

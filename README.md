@@ -56,6 +56,10 @@ greetd starts `hale-greeter` as its own user, without any rights. One process ke
 screen itself is a second one: it draws through logind's session, and stays with its last picture until the
 desktop has drawn. PAM decides who gets in; the password goes to greetd's socket and nowhere else.
 
+Whoever has a picture sees it inside the ring beside the password: `/var/lib/AccountsService/icons/NAME`,
+or `~/.face.icon` where that can be read. Only PNG and JPEG of a sensible size are opened, and what cannot
+be read is as good as no picture.
+
 Nobody may ever be locked out. When the screen falls three times in a row, finds no display or draws nothing
 for 90 seconds, greetd ends and systemd starts `plasmalogin.service`, KDE's login screen. When
 that one fails as well, the first terminal offers a login in text. `greetd.service.d/hale.conf` and
@@ -77,6 +81,11 @@ that short-lived process sees the password and hands it to polkit's own helper, 
 
 `cargo doc -p hale-ui --open` has the guide and an example. In short: a program is a type with a
 `view` that returns a page and an `update` that changes its state.
+
+Every text is written in Turkish and in English. A program that speaks more languages hands over a `Tongue`,
+the English texts with their translations; texts nobody translated stay English, and tests can ask for them.
+`night_sky_around` and `day_sky_around` paint the sky of the wallpapers with its ring where a page needs it.
+The feature `portrait` reads pictures that come from people.
 
 Colours, sizes and times are generated from `crates/hale-ui/tokens.json`, a copy of the file in `brand`;
 `make tokens` takes over a new version. The embedded fonts are subsets of Inter, Schibsted Grotesk and
