@@ -46,7 +46,7 @@ pub fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     show_text();
-    // systemd starts the other login screen when greetd fails, and greetd fails when we end like this.
+    // systemd starts the other login screen when greetd ends, and greetd ends when we end like this.
     eprintln!("the login screen cannot be shown, making way for another one");
     ExitCode::FAILURE
 }

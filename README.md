@@ -57,7 +57,7 @@ screen itself is a second one: it draws through logind's session, and stays with
 desktop has drawn. PAM decides who gets in; the password goes to greetd's socket and nowhere else.
 
 Nobody may ever be locked out. When the screen falls three times in a row, finds no display or draws nothing
-for 90 seconds, greetd ends with an error and systemd starts `plasmalogin.service`, KDE's login screen. When
+for 90 seconds, greetd ends and systemd starts `plasmalogin.service`, KDE's login screen. When
 that one fails as well, the first terminal offers a login in text. `greetd.service.d/hale.conf` and
 `plasmalogin.service.d/hale.conf` say so; both programs have to be in the image, and greetd is the one that
 `display-manager.service` points to. The next start of the computer begins with Hale's screen again.
