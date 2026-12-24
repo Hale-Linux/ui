@@ -33,8 +33,8 @@ pub(super) fn left<O: Outside + 'static>(flow: &Flow<O>, env: &Env, size: f32) -
         (Page::Nothing, _) => headline(
             t("Bekleyen bir onay yok", "Nothing is waiting for you"),
             t(
-                "Bir değişiklik onayını istediğinde burada görürsün. Bu ekranı istediğin zaman Ctrl + Alt + Shift + Esc ile açabilirsin.",
-                "When a change needs your approval you will see it here. Ctrl + Alt + Shift + Esc opens this screen at any time.",
+                "Bir değişiklik onayını istediğinde burada görürsün. Bu ekranı istediğin zaman Ctrl+Alt+Shift+Esc ile açabilirsin.",
+                "When a change needs your approval you will see it here. Ctrl+Alt+Shift+Esc opens this screen at any time.",
             ),
             size,
         ),

@@ -19,6 +19,8 @@ mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys; m
 mkdir -p /dev/pts /run/hale; mount -t devpts pts /dev/pts
 exec </dev/ttyS0 >/dev/ttyS0 2>&1
 while read -r m; do insmod "$m" || echo "module $m failed"; done </modules
+[ -x /usr/lib/systemd/systemd ] && exec /usr/lib/systemd/systemd
+[ -c /dev/ttyS1 ] && setsid bash --norc /shell.sh </dev/ttyS1 >/dev/ttyS1 2>&1 &
 if [ -x /usr/lib/systemd/systemd-udevd ]; then
     mkdir -p /run/udev
     /usr/lib/systemd/systemd-udevd --daemon
@@ -28,6 +30,38 @@ echo "vm: ready"
 . /test.sh
 echo "vm: over"
 sync; echo o >/proc/sysrq-trigger; sleep 5
+"""
+
+# Runs what the second serial line sends, see Machine.run.
+SHELL = """stty raw -echo; export PATH=/usr/bin:/usr/sbin:/usr/libexec/hale HOME=/root LANG=C.UTF-8 SYSTEMD_PAGER=
+echo; echo "shell: ready"
+while IFS= read -r line; do eval "$line" </dev/null 2>&1; echo "shell: $?"; done
+"""
+
+# The service manager with journal, udev, logind and message bus: what other services expect to find.
+SYSTEM = {
+    "sysinit.target": "systemd-journald.service systemd-udevd.service systemd-udev-trigger.service "
+                      "systemd-tmpfiles-setup-dev.service systemd-tmpfiles-setup.service",
+    "sockets.target": "systemd-journald.socket systemd-journald-dev-log.socket systemd-udevd-control.socket "
+                      "systemd-udevd-kernel.socket dbus.socket",
+    "multi-user.target": "systemd-logind.service shell.service",
+}
+UNITS = """basic.target local-fs.target local-fs-pre.target network-pre.target network.target paths.target remote-fs.target
+    rescue.target shutdown.target slices.target swap.target timers.target umount.target final.target time-set.target
+    cryptsetup.target veritysetup.target integritysetup.target nss-user-lookup.target user.slice -.slice
+    systemd-journald@.socket emergency.target sysinit.target sockets.target multi-user.target getty.target
+    dbus-broker.service"""
+SHELL_UNIT = """[Unit]
+DefaultDependencies=no
+After=basic.target
+[Service]
+ExecStart=/usr/bin/bash --norc /shell.sh
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS1
+IgnoreSIGPIPE=no
+Restart=always
 """
 
 
@@ -135,7 +169,8 @@ class Pack:
 
     def base(self, udev=True):
         """What every test machine needs: a shell, a few tools, keyboard layouts and, if wanted, udev."""
-        tools = "bash mount insmod sleep cat ls mkdir sync chvt fgconsole ps kill grep head tail stat ln rm env setsid id"
+        tools = """bash mount insmod sleep cat ls mkdir sync chvt fgconsole ps kill grep head tail stat ln rm env setsid id
+            stty pidof mkfifo sort wc tr cut readlink openvt sed base64 rmdir"""
         self.add(*(f"usr/bin/{t}" for t in tools.split() if (self.tree / "usr/bin" / t).exists()))
         self.link("usr/bin/sh", "bash")
         self.add("usr/share/X11/xkb", "etc/passwd", "etc/group", "etc/nsswitch.conf", "etc/ld.so.cache")
@@ -152,9 +187,43 @@ class Pack:
             elif (self.tree / "usr/lib/udev/hwdb.bin").exists():
                 self.add("usr/lib/udev/hwdb.bin")
 
-    def write(self, target, test):
+    def systemd(self):
+        """The real service manager with its closest helpers, in place of the test script. What a test wants
+        to start goes into the archive as a unit, or is started through Machine.run."""
+        here = "usr/lib/systemd/system"
+        for folder in ("usr/lib/systemd", "usr/lib64/systemd"):
+            for path in sorted((self.tree / folder).iterdir()):
+                if path.is_file() or path.is_symlink():
+                    self.add(f"{folder}/{path.name}")
+        self.add("usr/bin/systemctl", "usr/bin/journalctl", "usr/bin/busctl", "usr/bin/systemd-tmpfiles", "usr/bin/systemd-run",
+                 "usr/bin/dbus-broker", "usr/bin/dbus-broker-launch", "usr/lib/os-release", "etc/os-release",
+                 "usr/share/dbus-1/system.conf", "usr/share/dbus-1/system.d/org.freedesktop.login1.conf",
+                 "usr/share/dbus-1/system.d/org.freedesktop.systemd1.conf", "etc/dbus-1", "usr/lib/tmpfiles.d/static-nodes-permissions.conf",
+                 "usr/share/dbus-1/system-services/org.freedesktop.login1.service")
+        self.add(*(f"{here}/{u}" for u in UNITS.split() if (self.tree / here / u).exists()))
+        for target, units in SYSTEM.items():
+            for unit in units.split():
+                if unit != "shell.service":
+                    self.add(f"{here}/{unit}")
+                self.link(f"{here}/{target}.wants/{unit}", f"../{unit}")
+        self.link(f"{here}/default.target", "multi-user.target")
+        self.link(f"{here}/dbus.service", "dbus-broker.service")
+        self.text(f"{here}/shell.service", SHELL_UNIT)
+        self.text("etc/machine-id", "0123456789abcdef0123456789abcdef\n")
+        self.text("etc/fstab", "")
+        self.files["var/log"] = self.files["var/lib"] = self.files["var/tmp"] = (stat.S_IFDIR | 0o755, b"")
+        self.link("var/run", "/run")
+
+    def folder(self, source, name=""):
+        """Everything in a folder outside of the tree, such as the DESTDIR of a make install."""
+        for path in sorted(Path(source).rglob("*")):
+            if path.is_file():
+                self.outside(path, str(Path(name) / path.relative_to(source)), stat.S_IMODE(path.stat().st_mode))
+
+    def write(self, target, test=""):
         """Writes the archive. `test` is the shell script that runs once the devices are there."""
         self.text("init", INIT, 0o755)
+        self.text("shell.sh", SHELL)
         self.text("test.sh", test)
         self.text("modules", "".join(f"/modules.d/{Path(m).name.removesuffix('.xz')}\n" for m in self.modules))
         with open(target, "wb") as out:

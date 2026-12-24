@@ -1,5 +1,6 @@
 """A virtual machine that is watched and typed at like a real one, through QEMU's control socket."""
 
+import base64
 import json
 import os
 import socket
@@ -30,23 +31,27 @@ class Machine:
         self.work.mkdir(parents=True, exist_ok=True)
         self.log = self.work / "serial.log"
         self.log.write_text("")
-        control = self.work / "qmp.sock"
+        control, shell = self.work / "qmp.sock", self.work / "shell.sock"
         control.unlink(missing_ok=True)
+        shell.unlink(missing_ok=True)
         options, line, _ = GPUS[gpu]
         fill = {"w": size[0], "h": size[1], "vbe": VBE.get(size, 0)}
         command = [
             "qemu-system-x86_64", "-machine", "q35", "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", "2",
             "-m", str(memory), "-display", "none", "-no-reboot", "-nic", "none",
-            "-serial", f"file:{self.log}", "-qmp", f"unix:{control},server=on,wait=off",
+            "-serial", f"file:{self.log}", "-serial", f"unix:{shell},server=on,wait=off", "-qmp", f"unix:{control},server=on,wait=off",
             "-kernel", str(kernel), "-initrd", str(initrd),
             "-append", f"console=tty0 console=ttyS0 panic=1 quiet loglevel=4 {line.format(**fill)} {append}",
             *(o.format(**fill) for o in options), *extra,
         ]
         self.process = subprocess.Popen(command, stdout=open(self.work / "qemu.log", "w"), stderr=subprocess.STDOUT)
-        for _ in range(100):
-            if control.exists():
+        for _ in range(200):
+            if control.exists() and shell.exists():
                 break
             time.sleep(0.05)
+        self.shell = socket.socket(socket.AF_UNIX)
+        self.shell.connect(str(shell))
+        self.said = b""
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.connect(str(control))
         self.lines = self.socket.makefile("r")
@@ -82,6 +87,43 @@ class Machine:
                 break
             time.sleep(0.1)
         raise TimeoutError(f"{text!r} did not appear; the log ends with\n{self.serial()[-3000:]}")
+
+    def _hear(self, until, seconds):
+        """What the shell says up to the first line that starts with `until`, and the rest of that line."""
+        end = time.time() + seconds
+        while True:
+            at = (b"\n" + self.said).find(b"\n" + until)
+            stop = self.said.find(b"\n", max(at, 0))
+            if at >= 0 and stop >= 0:
+                text, rest = self.said[:at], self.said[at + len(until):stop]
+                self.said = self.said[stop + 1:]
+                return text.decode(errors="replace"), rest.decode(errors="replace")
+            self.shell.settimeout(max(end - time.time(), 0.01))
+            try:
+                more = self.shell.recv(65536)
+            except TimeoutError:
+                raise TimeoutError(f"the shell only said {self.said[-2000:]!r}\n{self.serial()[-3000:]}") from None
+            if not more:
+                raise RuntimeError(f"the machine is gone\n{self.serial()[-3000:]}")
+            self.said += more.replace(b"\r", b"")
+
+    def shell_ready(self, seconds=180):
+        self._hear(b"shell: ready", seconds)
+
+    def run(self, command, seconds=30, check=True):
+        """Runs one line in the machine's shell and returns what it printed."""
+        self.shell.sendall(command.replace("\n", " ").encode() + b"\n")
+        text, code = self._hear(b"shell: ", seconds)
+        if check and code.strip() != "0":
+            raise RuntimeError(f"{command}: ended with {code}\n{text}")
+        return text.strip()
+
+    def fetch(self, name, to):
+        """Copies a file out of the machine."""
+        to = Path(to)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(base64.b64decode(self.run(f"base64 {name}", 120)))
+        return to
 
     def events(self, *events):
         self.ask("input-send-event", events=list(events))
@@ -143,3 +185,4 @@ class Machine:
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
                 os.kill(self.process.pid, 9)
         self.socket.close()
+        self.shell.close()

@@ -142,7 +142,8 @@ impl App for Gallery {
         }
         match key.code {
             Code::Escape if self.sheet => self.sheet = false,
-            Code::Escape => cx.quit(i32::from(self.prompt)),
+            // With Ctrl and Alt it is meant for the approval screen.
+            Code::Escape if !key.mods.ctrl && !key.mods.alt => cx.quit(i32::from(self.prompt)),
             Code::F(1) => self.page = (self.page + PAGES - 1) % PAGES,
             Code::F(2) => self.page = (self.page + 1) % PAGES,
             Code::F(3) => {
