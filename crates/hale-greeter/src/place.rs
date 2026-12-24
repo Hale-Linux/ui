@@ -59,7 +59,8 @@ impl Place {
         let long = (62.0 * unit).round();
         Self {
             ring: [((width - size) / 2.0).round(), ground - size, size, 5.0 * unit],
-            line: [((width - long) / 2.0).round(), ground, long, (5.0 * unit).round()],
+            // An anchor of Qt Quick puts the odd pixel at the right.
+            line: [((width - long) / 2.0).floor(), ground, long, (5.0 * unit).round()],
             login: 0.0,
         }
     }

@@ -51,6 +51,10 @@ pub struct Asked {
     /// The assistant or a program: its name, or only the name of its file when it is not known.
     #[serde(deserialize_with = "or_default")]
     pub who: String,
+    /// Another assistant for which Memo asks. Only a word on the screen, so a value that makes no sense is
+    /// as good as none.
+    #[serde(deserialize_with = "or_nobody")]
+    pub assistant: String,
     /// The system service made sure that the name is true. Not a word about it means no.
     #[serde(deserialize_with = "or_default")]
     pub known: bool,
@@ -63,6 +67,13 @@ pub struct Asked {
     /// The reason in the words of the program. Nobody has checked them.
     #[serde(deserialize_with = "or_default")]
     pub quote: String,
+}
+
+fn or_nobody<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(from)? {
+        serde_json::Value::String(name) => name,
+        _ => String::new(),
+    })
 }
 
 /// Requests that are kept back while the session is locked.
@@ -311,6 +322,11 @@ mod tests {
             ("/home/deniz/kur.sh", "deniz", "")
         );
         assert_eq!(asked("null"), Asked::default());
+        assert_eq!(asked(r#"{"who":"Memo","known":true,"assistant":"Claude"}"#).assistant, "Claude");
+        for odd in ["null", "7", r#"{"name":"Claude"}"#] {
+            let read = asked(&format!(r#"{{"who":"Memo","known":true,"assistant":{odd}}}"#));
+            assert!(read.known && read.assistant.is_empty(), "{odd}");
+        }
         let odd = REQUEST.replace(r#""who":"Memo""#, r#""who":"Memo","known":"yes""#);
         assert_eq!(pending(&format!("[{odd}]")), [], "what is not clear is not shown");
     }

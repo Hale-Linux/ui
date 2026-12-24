@@ -5,7 +5,8 @@ What Hale draws itself, outside of Plasma:
 * `crates/hale-ui`: the toolkit behind the installer, the login screen, the password prompt and the
   approval screen. One software renderer, three places to show it: straight on the display (KMS), on a
   Wayland desktop, or in memory for tests. No GPU, no Qt, no GTK.
-* `crates/hale-approve`: the root service with the bronze approval screen (contract 3.4 in `core`).
+* `crates/hale-approve`: the root service with the bronze approval screen (contract 3.4 in `core`). When Memo asks for
+  another assistant, the screen names both.
 * `crates/hale-greeter`: the login screen, for greetd.
 * `crates/hale-auth`: the window that asks for the password when a program wants to change the system.
 * `crates/hale-told`: what PAM asks and tells, in the words of both.

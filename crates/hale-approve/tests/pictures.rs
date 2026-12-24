@@ -132,6 +132,11 @@ const STATES: &[State] = &[
         s.stage.event(Event::Keyboard(false));
     }),
     ("22-stranger", |s| s.pending(&[stranger(&wifi())])),
+    ("22-through-memo", |s| {
+        let mut item = wifi();
+        item["asked"]["assistant"] = "Claude".into();
+        s.pending(&[item]);
+    }),
     ("23-locked", |s| {
         s.locked(1000, 2);
         s.pass(600.0);

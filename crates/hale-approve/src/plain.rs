@@ -17,6 +17,18 @@ pub fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().map(|c| if is_hidden(c) { SIGN } else { c }).collect()
 }
 
+/// The name of an assistant: short, and without anything hidden. Empty when nothing is left.
+pub fn name(text: &str) -> String {
+    const LONGEST: usize = 32;
+    let seen: String = text.chars().filter(|c| !is_hidden(*c) || c.is_whitespace()).take(4 * LONGEST).collect();
+    let name = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.chars().count() <= LONGEST {
+        return name;
+    }
+    let short: String = name.chars().take(LONGEST - 1).collect();
+    format!("{}…", short.trim_end())
+}
+
 /// A path, a setting or a command: line breaks stay, every space stays.
 pub fn code(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -40,6 +52,14 @@ mod tests {
     fn ordinary_text_stays_as_it_is() {
         assert_eq!(words("  İğne,\n şu  çatıdan: ₺5 — “evet” 日本 "), "İğne, şu çatıdan: ₺5 — “evet” 日本");
         assert_eq!(code("a =\t1\n  b = ğ"), "a =    1\n  b = ğ");
+    }
+
+    #[test]
+    fn a_name_is_short_and_plain() {
+        assert_eq!(name(" Claude\u{202e}\u{1b}\n Code\0 "), "Claude Code");
+        assert_eq!(name("\u{200b}\u{7}"), "");
+        let long = name(&"ğ".repeat(5000));
+        assert_eq!((long.chars().count(), long.ends_with('…')), (32, true));
     }
 
     #[test]

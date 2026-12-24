@@ -380,6 +380,35 @@ fn a_name_counts_only_when_the_system_service_knows_it() {
     assert!(s.stage.shows("Firefox onayını istiyor.") && s.stage.shows("Programın verdiği gerekçe: "));
 }
 
+#[test]
+fn another_assistant_is_named_and_decides_nothing() {
+    let through = |name: &str| {
+        let mut item = wifi();
+        item["asked"]["assistant"] = name.into();
+        item
+    };
+    let s = Screen::with(&[through("Claude")]);
+    assert!(s.stage.shows("Claude istiyor, Memo üzerinden.") && s.stage.shows("Claude, Memo üzerinden"));
+    assert!(s.stage.shows("Memo’nun verdiği gerekçe: ") && !s.stage.shows("Memo onayını istiyor."));
+
+    // Without a name that can be read it is Memo, as ever.
+    for name in ["", " \u{200b}\u{7}"] {
+        let s = Screen::with(&[through(name)]);
+        assert!(s.stage.shows("Memo onayını istiyor.") && !s.stage.shows("üzerinden"));
+    }
+    let long = Screen::with(&[through(&"Claude ".repeat(200))]);
+    assert!(long.stage.words().iter().all(|w| w.matches("Claude").count() < 6), "{:?}", long.stage.words());
+
+    // Only Memo speaks for others: no other program, and nobody who only has its name.
+    let mut other = through("Claude");
+    other["asked"]["who"] = "Firefox".into();
+    assert!(Screen::with(&[other]).stage.shows("Firefox onayını istiyor."));
+    let mut unknown = through("Claude");
+    unknown["asked"]["known"] = false.into();
+    let s = Screen::with(&[unknown]);
+    assert!(s.stage.shows("Tanınmayan bir program onayını istiyor: Memo") && !s.stage.shows("Claude"));
+}
+
 /// Whatever happens in whatever order: an approval only leaves for a request that is waiting at that
 /// moment, has not expired, was on the screen for two seconds, and is proven where that is needed.
 #[test]

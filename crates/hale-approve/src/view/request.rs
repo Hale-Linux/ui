@@ -4,7 +4,7 @@ use super::read_id;
 use crate::{
     flow::{Flow, Msg, Outside, Page, Step},
     plain,
-    wire::{Pending, Row},
+    wire::{Asked, Pending, Row},
 };
 use hale_ui::{Text, prelude::*};
 
@@ -112,6 +112,10 @@ fn intro(item: &Pending, changed: bool) -> Node<Msg> {
         return row![hale_ui::icon(Icon::Restart, 20.0, 1.8, Ink::Text), text(words).strong()].gap(8.0);
     }
     let who = plain::words(&item.asked.who);
+    if let Some(assistant) = through_memo(&item.asked) {
+        let words = t(format!("{assistant} istiyor, Memo üzerinden."), format!("{assistant} asks, through Memo."));
+        return text(words).into();
+    }
     if item.asked.known && !who.is_empty() {
         return text(t(format!("{who} onayını istiyor."), format!("{who} asks for your approval."))).into();
     }
@@ -124,6 +128,12 @@ fn intro(item: &Pending, changed: bool) -> Node<Msg> {
         )
     };
     text(stranger).strong().into()
+}
+
+/// The other assistant for which Memo asks. Nobody but Memo itself can speak for one.
+fn through_memo(asked: &Asked) -> Option<String> {
+    let name = plain::name(&asked.assistant);
+    (asked.known && plain::words(&asked.who) == "Memo" && !name.is_empty()).then_some(name)
 }
 
 /// Words from outside, with nothing hidden in them.
@@ -170,7 +180,9 @@ fn asked<O: Outside>(flow: &Flow<O>, env: &Env, item: &Pending) -> Node<Msg> {
     let (who, quote, account) = (plain::words(&asked.who), plain::words(&asked.quote), plain::words(&asked.account));
     let known = asked.known && !who.is_empty();
     let memo = known && who == "Memo";
-    let name = if known {
+    let name = if let Some(assistant) = through_memo(asked) {
+        t(format!("{assistant}, Memo üzerinden"), format!("{assistant}, through Memo"))
+    } else if known {
         who.into()
     } else if who.is_empty() {
         t("Tanınmayan program", "Unknown program")
