@@ -1,0 +1,30 @@
+[package]
+name = "hale-auth"
+description = "The password window of the desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hale_auth"
+
+[[bin]]
+name = "hale-auth"
+path = "src/main.rs"
+
+[dependencies]
+hale-told = { path = "../hale-told" }
+hale-ui = { workspace = true, features = ["wayland"] }
+libc = "0.2.192"
+rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+hale-ui = { workspace = true, features = ["headless"] }
+
+[lints]
+workspace = true

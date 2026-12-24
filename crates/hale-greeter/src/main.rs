@@ -31,7 +31,6 @@ fn main() -> ExitCode {
         [] => keeper::run(),
         ["--screen"] => screen(),
         ["--session", name] if is_name(name) => desktop::run(name),
-        ["--after-text"] => desktop::after_text(),
         ["--environment"] => desktop::tell_environment(),
         _ => {
             eprintln!("{USAGE}");
@@ -73,14 +72,14 @@ fn screen() -> ExitCode {
     let app = Screen::new(computer, move |sender| {
         let heard = move |heard| sender.send(Msg::Heard(heard));
         talk::start(socket.into(), heard).expect("a thread can be started")
-    });
+    })
+    .when_shown(|| tell(keeper::SHOWN));
     let options = Options { lang: Lang::detect(), mood: Mood::Night, still: false };
     match kms::run_and_stay(app, options, setup) {
         Ok((0, picture)) => {
             // From here on we belong to nobody: the keeper ends, and with it greetd's login session.
             guard(false);
-            println!("{}", keeper::STARTED);
-            let _ = std::io::stdout().flush();
+            tell(keeper::STARTED);
             stay(&picture, HANDOVER);
             ExitCode::SUCCESS
         }
@@ -97,6 +96,12 @@ fn screen() -> ExitCode {
             ExitCode::from(keeper::BLIND)
         }
     }
+}
+
+/// A word for the keeper.
+fn tell(word: &str) {
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{word}").and_then(|()| out.flush());
 }
 
 /// Holds the last picture until another program has drawn over it.

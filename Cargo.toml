@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hale-ui", "crates/hale-approve", "crates/hale-ui-demo", "crates/hale-told", "crates/hale-greeter"]
+members = ["crates/hale-ui", "crates/hale-approve", "crates/hale-ui-demo", "crates/hale-told", "crates/hale-greeter", "crates/hale-auth"]
 
 [workspace.package]
 version = "0.1.0"

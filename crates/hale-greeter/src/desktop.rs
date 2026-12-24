@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
     fs,
-    io::{self, BufRead, Read, Write},
+    io::{self, Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{
@@ -221,31 +221,6 @@ pub fn tell_environment() -> ExitCode {
     // SAFETY: the number was made for us by `ask_shell` and nobody else in this process uses it.
     let mut pipe = unsafe { fs::File::from_raw_fd(fd) };
     if pipe.write_all(&all).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
-}
-
-/// After a login in text: the desktop may still work, although the login screen did not.
-pub fn after_text() -> ExitCode {
-    let turkish = hale_ui::Lang::detect() == hale_ui::Lang::Tr;
-    println!(
-        "\n{}",
-        if turkish {
-            "Masaüstünü açmak için Enter'a bas. Komut satırı için k yaz ve Enter'a bas."
-        } else {
-            "Press Enter to open the desktop. For a command line type c and press Enter."
-        }
-    );
-    let mut line = String::new();
-    let read = io::stdin().lock().read_line(&mut line);
-    if read.is_ok_and(|n| n > 0) && line.trim().is_empty() {
-        return run("plasma");
-    }
-    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/bash".into());
-    let name = Path::new(&shell).file_name().unwrap_or(OsStr::new("sh"));
-    let mut login = OsString::from("-");
-    login.push(name);
-    let error = Command::new(&shell).arg0(login).exec();
-    eprintln!("{}: {error}", Path::new(&shell).display());
-    ExitCode::FAILURE
 }
 
 #[cfg(test)]

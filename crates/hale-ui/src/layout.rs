@@ -118,11 +118,11 @@ impl Layouter<'_> {
             _ => None,
         };
         let w = side(style.width, room.w, room.exact_w, style.max_width);
-        let h = side(style.height, room.h, room.exact_h, f32::INFINITY);
+        let h = side(style.height, room.h, room.exact_h, style.max_height);
         let (px, py) = (style.pad[0] + style.pad[2], style.pad[1] + style.pad[3]);
         let inner = Room {
             w: (w.unwrap_or(room.w.min(style.max_width)) - px).max(0.0),
-            h: (h.unwrap_or(room.h) - py).max(0.0),
+            h: (h.unwrap_or(room.h.min(style.max_height)) - py).max(0.0),
             exact_w: w.is_some(),
             exact_h: h.is_some(),
         };

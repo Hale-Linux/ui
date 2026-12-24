@@ -1,0 +1,22 @@
+# Runs in the session of every person, in place of plasma-polkit-agent.service (see its 50-hale.conf).
+[Unit]
+Description=Ask for the password when a program wants to change the system
+PartOf=graphical-session.target
+After=plasma-core.target graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+OnFailure=hale-auth-spare.service
+
+[Service]
+ExecStart=/usr/libexec/hale/hale-auth
+Slice=background.slice
+Restart=always
+RestartSec=500ms
+RestartMode=direct
+TimeoutStopSec=5s
+# No setting here may forbid gaining rights: where the socket of polkit's helper is off, its program has to do.
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

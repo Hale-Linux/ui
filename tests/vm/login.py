@@ -4,7 +4,8 @@
     make build install DESTDIR=build/root && cargo build --release -p hale-greeter --examples
     login.py --tree TREE --installed build/root --examples build/cargo/release/examples
 
-A made-up desktop takes the place of Plasma; it is started through the same files.
+A made-up desktop takes the place of Plasma; it is started through the same files. So does a made-up spare login
+screen: what matters here is when it comes and that nothing stands in its way.
 """
 
 import argparse
@@ -23,6 +24,17 @@ PLASMA = """#!/usr/bin/bash
 { env; echo "cwd=$PWD"; echo "id=$(id -un)"; echo "tty=$(tty)"; } > /run/started/env
 exec /usr/bin/fake-desktop 5
 """
+# The spare login screen writes on the first terminal: that is only seen when nobody holds the display any more.
+SPARE = """[Unit]
+Description=The spare login screen
+After=systemd-user-sessions.service getty@tty1.service systemd-logind.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=30
+StartLimitBurst=2
+[Service]
+ExecStart=/usr/bin/bash -c "chvt 1; printf '\\\\033[2J\\\\033[HThe spare login screen\\\\n' > /dev/tty1; exec sleep infinity"
+Restart=always
+"""
 SETUP = """[Unit]
 DefaultDependencies=no
 After=systemd-tmpfiles-setup.service
@@ -35,14 +47,14 @@ ExecStart=/usr/bin/bash -c "mkdir -p /var/home/deniz /var/home/zeynep /run/start
 """
 PAM = """env faildelay unix deny permit localuser succeed_if nologin selinux sepermit loginuid keyinit namespace limits
     systemd umask lastlog2 pwquality usertype"""
-PROGRAMS = """greetd agreety agetty login su loginctl env id tty chown touch journalctl unix_chkpwd true sed find
+PROGRAMS = """greetd chvt mv cp sleep agetty login su loginctl env id tty chown touch journalctl unix_chkpwd true sed find
     systemctl grep date bash pkaction pkcheck setfont loadkeys ls ps passwd kill pkttyagent"""
 
 
 class Test:
     def __init__(self, vm, out, name):
         self.vm, self.out, self.name = vm, out, name
-        self.bad = 0
+        self.bad = self.pictures = 0
 
     def check(self, what, good, more=""):
         print(f"{'ok      ' if good else 'FAILED  '}{self.name}: {what}{f' ({more})' if more else ''}", flush=True)
@@ -67,11 +79,20 @@ class Test:
     def log(self, unit=""):
         return self.vm.run(f"journalctl -b --no-pager -o cat {unit}", 60, check=False)
 
-    def shown(self, seconds=60):
-        """The screen has drawn itself."""
-        good = self.until("the login screen comes", lambda: self.screen(), seconds)
-        time.sleep(3)
+    def shown(self, seconds=300):
+        """The login screen has a picture, once more than the last time."""
+        count = lambda: self.log("-t hale-greeter").count("the login screen is shown")
+        good = self.until("the login screen comes", lambda: count() > self.pictures, seconds)
+        self.pictures = count()
+        self.quiet()
         return good
+
+    def quiet(self):
+        """Nothing moves any more."""
+        self.vm.shot(self.out / "work" / "quiet.png", settle=1.5)
+
+    def state(self, unit):
+        return self.vm.run(f"systemctl is-active {unit}; true")
 
     def memory(self, pid):
         text = self.vm.run(f"cat /proc/{pid}/smaps_rollup")
@@ -79,9 +100,16 @@ class Test:
         return value["Rss"], value["Private_Clean"] + value["Private_Dirty"]
 
 
+def enter(t, text):
+    """Writes a password and presses Enter as soon as all of it has arrived."""
+    t.vm.write(text)
+    t.quiet()
+    t.vm.press("ret")
+
+
 def main_path(t):
     vm = t.vm
-    t.shown(120)
+    t.shown(600)
     t.shot("1-login")
     user = vm.run(f"ps -o user= -p {t.screen()}")
     t.check("it runs without rights, as greetd", user == "greetd", user)
@@ -93,22 +121,26 @@ def main_path(t):
     vm.write("yanlis")
     t.shot("2-typed")
     vm.press("ret")
-    time.sleep(1)
+    time.sleep(0.6)
     t.shot("3-checking", settle=0)
-    time.sleep(5)
+    t.until("PAM refuses it", lambda: "pam_unix(greetd:auth): authentication failure" in t.log(), 60)
+    time.sleep(4)
+    t.quiet()
     t.shot("4-wrong")
     t.check("a wrong password opens nothing", not vm.run("ls /run/started"))
 
-    vm.write(PASSWORD)
-    vm.press("ret")
+    enter(t, PASSWORD)
     pictures = []
-    end = time.time() + 45
-    while time.time() < end and "fake-desktop" not in vm.run("ps -eo comm", check=False):
-        time.sleep(0.2)
-    for i in range(40):
-        pictures.append(t.vm.shot(t.out / "work" / f"{t.name}-hand-{i:02}.png").read_bytes())
+    t.until("the desktop is started", lambda: "fake-desktop" in vm.run("ps -eo comm", check=False), 120)
+    for i in range(60):
+        pictures.append(vm.shot(t.out / "work" / f"{t.name}-hand-{i:02}.png").read_bytes())
+        if not vm.run("pidof hale-greeter; true"):
+            break
         time.sleep(0.25)
-    t.check("the last picture stands until the desktop draws", True, f"{len(set(pictures))} different pictures")
+    # Not one dark or empty picture on the way: they compress to almost nothing.
+    t.check("the last picture stands until the desktop draws", min(map(len, pictures)) > 20_000,
+            f"{len(set(pictures))} different pictures, the smallest has {min(map(len, pictures))} bytes")
+    t.quiet()
     t.shot("5-desktop")
     env = vm.run("cat /run/started/env")
     values = dict(l.split("=", 1) for l in env.splitlines() if "=" in l)
@@ -117,61 +149,109 @@ def main_path(t):
               "FROM_PROFILE": "yes", "HOME": HOME, "XDG_RUNTIME_DIR": "/run/user/1000"}
     wrong = {k: values.get(k) for k, v in wanted.items() if values.get(k) != v}
     t.check("with the right environment", not wrong and "GREETD_SOCK" not in values, str(wrong))
-    kind = vm.run("loginctl show-session $(loginctl list-sessions --no-legend | grep deniz | sed 's/^ *//;s/ .*//') -p Type -p Class -p Active")
+    kind = vm.run("loginctl show-session $(loginctl list-sessions --no-legend | grep deniz | sed 's/^ *//;s/ .*//' | head -1) -p Type -p Class -p Active")
     t.check("in a graphical session", "Type=wayland" in kind and "Class=user" in kind and "Active=yes" in kind, kind.replace("\n", " "))
-    t.until("the login screen is gone", lambda: not vm.run("pidof hale-greeter", check=False), 50)
+    t.until("the login screen is gone", lambda: not vm.run("pidof hale-greeter", check=False), 60)
     t.check("the login screen is gone", not vm.run("pidof hale-greeter", check=False))
 
-    vm.run("kill $(pidof fake-desktop)")
+    vm.run("rm /run/started/env; kill $(pidof fake-desktop)")
     t.shown()
     t.shot("6-again")
     t.check("after logging out it is back and knows the person", vm.run("cat /var/lib/greetd/last-person") == "deniz")
+
+    # The same password on a Turkish keyboard: its i is where the American one has the apostrophe.
+    vm.press("tab")
+    vm.press("ret")
+    t.quiet()
+    enter(t, PASSWORD.replace("i", "'"))
+    t.until("the desktop is started again", lambda: vm.run("cat /run/started/env", check=False).count("id=deniz"), 120)
+    t.quiet()
+    t.shot("7-turkish-keyboard")
+    t.check("a password from a Turkish keyboard opens the desktop", "fake-desktop" in vm.run("ps -eo comm", check=False))
+    everything = t.log() + vm.run("cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\\0' ' '; true")
+    found = [p for p in (PASSWORD, "yanlis") if p in everything]
+    t.check("no password in a journal, an argument or an environment", not found, str(found))
+    vm.run("kill $(pidof fake-desktop)")
+    t.shown()
 
 
 def never_locked_out(t):
     vm = t.vm
     old = t.screen()
     vm.run(f"kill -SEGV {old}")
-    t.until("a new screen", lambda: t.screen() not in ("", old))
-    time.sleep(3)
-    t.shot("7-after-crash")
+    t.shown()
+    t.shot("8-after-crash")
     t.check("after a crash it is there again", t.screen() not in ("", old))
 
     vm.press("ctrl", "alt", "f2")
-    t.until("tty2", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty2", 20)
-    time.sleep(6)
-    t.shot("8-tty2")
+    t.until("tty2", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty2", 30)
+    t.until("a login on tty2", lambda: "agetty" in vm.run("ps -eo args | grep tty2 | grep -v grep", check=False), 60)
+    t.quiet()
+    t.shot("9-tty2")
     t.check("the second terminal has a login in text", "agetty" in vm.run("ps -eo args | grep tty2 | grep -v grep", check=False))
     vm.press("ctrl", "alt", "f1")
-    time.sleep(3)
-    t.shot("9-back")
+    t.until("tty1", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty1", 30)
     vm.write("abc")
+    t.quiet()
     t.shot("10-back-typed")
     vm.press("esc")
 
-    for _ in range(3):
-        pid = t.screen()
-        if not pid:
-            break
-        vm.run(f"kill -SEGV {pid}", check=False)
-        t.until("the next try", lambda: t.screen() not in ("", pid) or "agreety" in vm.run("ps -eo comm"), 20)
-    t.until("text", lambda: "agreety" in vm.run("ps -eo comm"), 20)
-    time.sleep(2)
-    t.shot("11-text")
-    vm.write("deniz\n")
-    time.sleep(3)
-    vm.write(PASSWORD + "\n")
-    time.sleep(8)
-    t.shot("12-text-in")
-    vm.write("c\n")
-    time.sleep(4)
-    vm.write("id -un > /run/started/shell\n")
-    time.sleep(2)
-    t.shot("13-text-shell")
-    t.check("when it keeps falling one can log in in text", vm.run("cat /run/started/shell", check=False) == "deniz")
-    vm.write("exit\n")
+    pid = vm.run("systemctl show -p MainPID --value greetd.service")
+    vm.run(f"kill -SEGV {pid}")
     t.shown()
-    t.check("and then it is back", bool(t.screen()))
+    t.check("when greetd itself falls once, it comes back", t.state("greetd.service") == "active", t.state("plasmalogin.service"))
+
+
+def by_itself(t):
+    """The computer that opens without a password: hale-firstboot adds this to the settings of greetd."""
+    vm = t.vm
+    command = ("/usr/bin/env XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE "
+               "/usr/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland")
+    section = f'\\n[initial_session]\\ncommand = "{command}"\\nuser = "deniz"\\n'
+    # As after a start of the computer: greetd remembers in this file that the first session is over.
+    vm.run("systemctl stop greetd.service; rm -f /run/greetd.run /run/started/env; cp /etc/greetd/config.toml /run/config.toml")
+    vm.run(f"printf '{section}' >> /etc/greetd/config.toml; systemctl start greetd.service")
+    t.until("the desktop comes by itself", lambda: "id=deniz" in vm.run("cat /run/started/env; true"), 200)
+    t.check("with automatic login the desktop comes by itself", "id=deniz" in vm.run("cat /run/started/env; true"))
+    t.check("without the login screen", not t.screen())
+    t.until("it draws", lambda: "fake-desktop" in vm.run("ps -eo comm", check=False), 60)
+    vm.run("kill $(pidof fake-desktop)")
+    t.shown()
+    t.check("after logging out it asks for the password", bool(t.screen()))
+    vm.run("cp /run/config.toml /etc/greetd/config.toml")
+
+
+def the_spare_one(t):
+    """The screen falls three times in a row, or cannot even be started."""
+    vm = t.vm
+    for i in range(3):
+        pid = t.screen()
+        vm.run(f"kill -SEGV {pid}", check=False)
+        if i < 2:
+            t.until("the next try", lambda: t.screen() not in ("", pid), 60)
+    t.until("the spare login screen comes", lambda: t.state("plasmalogin.service") == "active", 60)
+    t.quiet()
+    t.shot("11-spare")
+    t.check("after three falls the spare login screen comes", t.state("plasmalogin.service") == "active")
+    t.check("and greetd is gone", t.state("greetd.service") == "failed", t.state("greetd.service"))
+
+    vm.run("systemctl kill -s KILL plasmalogin.service")
+    time.sleep(3)
+    t.check("when the spare one falls, it is tried again", t.state("plasmalogin.service") == "active")
+    for _ in range(3):
+        vm.run("systemctl kill -s KILL plasmalogin.service", check=False)
+        time.sleep(3)
+    t.until("text", lambda: t.state("getty@tty1.service") == "active", 60)
+    t.quiet()
+    t.shot("12-text")
+    t.check("and when it keeps falling, there is a login in text", t.state("getty@tty1.service") == "active")
+
+    vm.run("systemctl stop getty@tty1.service; systemctl reset-failed; mv /usr/libexec/hale/hale-greeter /usr/libexec/hale/away; systemctl start greetd.service")
+    t.until("the spare login screen comes", lambda: t.state("plasmalogin.service") == "active", 60)
+    t.check("without the program the spare login screen comes", t.state("plasmalogin.service") == "active")
+    vm.run("mv /usr/libexec/hale/away /usr/libexec/hale/hale-greeter; systemctl reset-failed; systemctl start greetd.service")
+    t.shown()
+    t.check("a repaired one takes its place back", t.state("greetd.service") == "active" and t.state("plasmalogin.service") != "active")
 
 
 def power(t):
@@ -217,7 +297,6 @@ def pack_tree(args, gpu, work):
     # Without these logind gives no device away.
     pack.add(*(f"usr/lib/udev/rules.d/{r}.rules" for r in ("60-drm", "70-uaccess", "71-seat", "73-seat-late", "99-systemd")))
     pack.folder(args.installed)
-    pack.link(f"{units}/autovt@.service", "getty@.service")
     pack.outside(Path(args.examples) / "fake-desktop", "usr/bin/fake-desktop")
     pack.text("usr/bin/startplasma-wayland", PLASMA, 0o755)
     hashed = subprocess.run(["openssl", "passwd", "-6", "-salt", "hale", PASSWORD], capture_output=True, text=True, check=True).stdout.strip()
@@ -231,6 +310,7 @@ def pack_tree(args, gpu, work):
     pack.text("var/home/deniz/.bash_profile", "export FROM_PROFILE=yes\n")
     pack.text("var/lib/greetd/.keep", "")
     pack.text(f"{units}/setup.service", SETUP)
+    pack.text(f"{units}/plasmalogin.service", SPARE)
     pack.link(f"{units}/multi-user.target.wants/setup.service", "../setup.service")
     pack.link(f"{units}/multi-user.target.wants/systemd-user-sessions.service", "../systemd-user-sessions.service")
     pack.link(f"{units}/default.target", "graphical.target")
@@ -264,6 +344,8 @@ def main():
             try:
                 main_path(t)
                 never_locked_out(t)
+                by_itself(t)
+                the_spare_one(t)
             finally:
                 (work / "journal.log").write_text(t.log("-o short-monotonic"))
             log = t.log()

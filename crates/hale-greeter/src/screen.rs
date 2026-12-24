@@ -99,6 +99,7 @@ type Connect = Box<dyn FnOnce(Sender<Msg>) -> mpsc::Sender<Request>>;
 pub struct Screen {
     outside: Box<dyn Outside>,
     connect: Option<Connect>,
+    shown_first: Option<Box<dyn FnOnce()>>,
     greetd: Option<mpsc::Sender<Request>>,
     /// Requests without a reply yet, and the conversation each belongs to.
     pending: VecDeque<(u32, About)>,
@@ -142,6 +143,7 @@ impl Screen {
         Self {
             outside: Box::new(outside),
             connect: Some(Box::new(connect)),
+            shown_first: None,
             greetd: None,
             pending: VecDeque::new(),
             conversation: 0,
@@ -164,6 +166,12 @@ impl Screen {
             layouts,
             pictures: Default::default(),
         }
+    }
+
+    /// Calls `f` once, as soon as the first picture is on the screen.
+    pub fn when_shown(mut self, f: impl FnOnce() + 'static) -> Self {
+        self.shown_first = Some(Box::new(f));
+        self
     }
 
     /// The keyboard layout in use.
@@ -463,6 +471,9 @@ impl App for Screen {
     fn update(&mut self, msg: Msg, cx: &mut Cx<Msg>) {
         match msg {
             Msg::Rise => {
+                if let Some(f) = self.shown_first.take() {
+                    f();
+                }
                 let several = self.who.is_none() && !self.people.is_empty();
                 self.scene = if several { Scene::People } else { Scene::Login };
                 cx.unfocus();
