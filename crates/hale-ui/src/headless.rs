@@ -4,6 +4,7 @@
 
 use crate::{
     app::App,
+    emit::What,
     engine::{Engine, Options},
     env::Id,
     geom::Px,
@@ -15,6 +16,40 @@ use std::{
     io::{BufReader, BufWriter},
     path::Path,
 };
+
+/// Something on a page that a person can reach.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// Its name.
+    pub id: Id,
+    /// What it is.
+    pub kind: Reached,
+    /// The part of it that can be seen: left, top, width and height.
+    pub seen: [f32; 4],
+}
+
+/// See [`Reach`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reached {
+    /// A button, a link or a row.
+    Press {
+        /// Enter presses it when nothing else has the focus.
+        main: bool,
+        /// How long it has to be held, in milliseconds; usually not at all.
+        hold: f32,
+    },
+    /// A field for text.
+    Field,
+    /// A list of so many rows, each so high.
+    List {
+        /// How many.
+        rows: usize,
+        /// How high.
+        high: f32,
+    },
+    /// Something that is longer than its place.
+    Scroll,
+}
 
 /// Plays a program without a display.
 pub struct Stage<A: App> {
@@ -140,6 +175,34 @@ impl<A: App> Stage<A> {
         self.event(Event::Button(true));
         self.event(Event::Button(false));
         true
+    }
+
+    /// Clicks at a point.
+    pub fn click_at(&mut self, x: f32, y: f32) {
+        self.event(Event::Move { screen: 0, x, y });
+        self.event(Event::Button(true));
+        self.event(Event::Button(false));
+    }
+
+    /// Everything on the page that Tab reaches, in its order: what a person can press, fill in or move.
+    pub fn reach(&self) -> Vec<Reach> {
+        let regions = self.engine.screens.iter().flat_map(|s| &s.regions).filter(|r| r.stops());
+        regions
+            .map(|r| {
+                let kind = match &r.what {
+                    What::Press { main, hold, .. } => Reached::Press { main: *main, hold: *hold },
+                    What::Edit { .. } => Reached::Field,
+                    What::List { len, row, .. } => Reached::List { rows: *len, high: *row },
+                    What::Scroll { .. } => Reached::Scroll,
+                };
+                Reach { id: r.id, kind, seen: [r.clip.x, r.clip.y, r.clip.w, r.clip.h] }
+            })
+            .collect()
+    }
+
+    /// What has the focus.
+    pub fn focus(&self) -> Option<Id> {
+        self.engine.env.focus
     }
 
     /// Whether the component has the focus.

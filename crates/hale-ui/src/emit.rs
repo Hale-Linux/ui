@@ -58,6 +58,18 @@ pub(crate) enum What<M> {
     },
 }
 
+impl<M> What<M> {
+    /// What it is called when something is wrong with it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            What::Press { .. } => "a button",
+            What::Edit { .. } => "a field",
+            What::List { .. } => "a list",
+            What::Scroll { .. } => "a scroll area",
+        }
+    }
+}
+
 impl<M> Region<M> {
     /// Whether Tab stops here.
     pub fn stops(&self) -> bool {

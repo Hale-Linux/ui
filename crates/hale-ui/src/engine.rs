@@ -277,6 +277,9 @@ impl<A: App> Engine<A> {
         let mut emitter = Emitter::new(&self.env, &mut self.ui, &mut self.studio);
         emitter.emit(laid, 0.0, 0.0, Rect::new(0.0, 0.0, w, h));
         let (items, regions) = (emitter.items, emitter.regions);
+        if cfg!(debug_assertions) {
+            each_its_own(&regions);
+        }
         let scene = Scene::new(size, items);
         let damage = scene.damage_since(&self.screens[i].scene);
         self.screens[i].scene = scene;
@@ -398,6 +401,17 @@ impl<A: App> Engine<A> {
         let mut cx = self.cx();
         self.app.key(key, &mut cx);
         self.apply(cx);
+    }
+}
+
+/// Two parts of a page with one id are a trap: what is meant for the second goes to the first, and a button
+/// inside a scroll area of the same name cannot be pressed. This finds it while a program is made and tested.
+fn each_its_own<M>(regions: &[Region<M>]) {
+    for (i, r) in regions.iter().enumerate() {
+        if let Some(first) = regions[..i].iter().find(|f| f.id == r.id) {
+            let (a, b) = (first.what.name(), r.what.name());
+            panic!("two parts of the page have the same id: {a} at {:?} and {b} at {:?}", first.rect, r.rect);
+        }
     }
 }
 
