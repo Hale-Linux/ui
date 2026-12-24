@@ -6,6 +6,9 @@ What Hale draws itself, outside of Plasma:
   approval screen. One software renderer, three places to show it: straight on the display (KMS), on a
   Wayland desktop, or in memory for tests. No GPU, no Qt, no GTK.
 * `crates/hale-approve`: the root service with the bronze approval screen (contract 3.4 in `core`).
+* `crates/hale-greeter`: the login screen, for greetd.
+* `crates/hale-auth`: the window that asks for the password when a program wants to change the system.
+* `crates/hale-told`: what PAM asks and tells, in the words of both.
 * `crates/hale-ui-demo`: every component on one screen, for looking at and for tests in a virtual machine.
 
 ## Building
@@ -16,6 +19,8 @@ What Hale draws itself, outside of Plasma:
     make vm TREE=…  # the display back end on a real kernel in QEMU, without KVM; TREE is an unpacked image
     make vm-monitors TREE=…  # two monitors, plugging in and out, saving power, other terminals
     make vm-approve TREE=…   # the installed approval screen with systemd, logind and PAM
+    make vm-login TREE=…     # the login screen with greetd, logind and PAM: keyboards, crashes, the spare one
+    make vm-whole TREE=…     # login screen, KWin and password window in the whole tree: PAM, polkit, sudo
     make vm-core TREE=… CORE=…  # the same with the real haled; CORE is the DESTDIR of its make install
     make vm-kwin TREE=…      # the approval screen above KWin: the whole tree boots, and the desktop comes back
     make desktop TREE=…  # the Wayland back end in that image's own KWin, without a screen
@@ -44,6 +49,26 @@ initramfs with everything they need, with systemd and SELinux if wanted, or boot
 * A program that keeps the monitors to itself is ended, and the screen says which one it was. With
   `/sys/kernel/debug` mounted it is the right one; without it, everybody who has the display device open is
   meant, except the services of the system and the window managers of logind's sessions.
+
+## The login screen
+
+greetd starts `hale-greeter` as its own user, without any rights. One process keeps the screen alive, the
+screen itself is a second one: it draws through logind's session, and stays with its last picture until the
+desktop has drawn. PAM decides who gets in; the password goes to greetd's socket and nowhere else.
+
+Nobody may ever be locked out. When the screen falls three times in a row, finds no display or draws nothing
+for 90 seconds, greetd ends with an error and systemd starts `plasmalogin.service`, KDE's login screen. When
+that one fails as well, the first terminal offers a login in text. `greetd.service.d/hale.conf` and
+`plasmalogin.service.d/hale.conf` say so; both programs have to be in the image, and greetd is the one that
+`display-manager.service` points to. The next start of the computer begins with Hale's screen again.
+
+## The password window
+
+`hale-auth.service` runs in every session and answers polkit, in place of KDE's agent, which is skipped as
+long as `hale-auth` is there (`plasma-polkit-agent.service.d/50-hale.conf`) and takes over when it keeps
+falling (`hale-auth-spare.service`). For each question it starts itself once more to show the window. Only
+that short-lived process sees the password and hands it to polkit's own helper, which asks PAM. As
+`hale-askpass` the same window answers `sudo -A` and `ssh`.
 
 ## Using the toolkit
 

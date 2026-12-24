@@ -3,17 +3,18 @@
 //! Used by the [`kms`](super) back end, and on its own by services that only wait for a few keys.
 
 use super::{
+    access::{Access, Handle},
     sys,
     trust::{self, Doubt},
 };
 use rustix::{
-    fs::{Mode, OFlags, open},
+    fs::OFlags,
     io,
     ioctl::{Direction, opcode},
 };
 use std::{
     fs,
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
 };
 
@@ -107,7 +108,7 @@ pub enum Input {
 
 /// An open input device.
 pub struct Device {
-    fd: OwnedFd,
+    fd: Handle,
     path: PathBuf,
     keys: KeySet,
     pointer: bool,
@@ -123,11 +124,14 @@ struct Mask {
 impl Device {
     /// Opens `/dev/input/eventN`.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
-        let path = path.as_ref().to_owned();
-        let flags = OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
+        Self::through(&Access::default(), path.as_ref())
+    }
+
+    pub(super) fn through(access: &Access, path: &Path) -> io::Result<Self> {
+        let path = path.to_owned();
+        let flags = OFlags::NONBLOCK | OFlags::NOCTTY;
         // Writing is only needed for the lamps.
-        let fd = open(&path, flags | OFlags::RDWR, Mode::empty())
-            .or_else(|_| open(&path, flags | OFlags::RDONLY, Mode::empty()))?;
+        let fd = access.open(&path, flags | OFlags::RDWR).or_else(|_| access.open(&path, flags | OFlags::RDONLY))?;
         let bits = |kind: u16| bits::<{ CODES / 8 }>(&fd, 0x20 + kind as u8);
         let kinds = bits(SYN)?[0];
         let has = |kind: u16| kinds & (1 << kind) != 0;

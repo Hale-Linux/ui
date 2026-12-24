@@ -73,6 +73,7 @@ pub(crate) struct Style {
     pub width: Length,
     pub height: Length,
     pub max_width: f32,
+    pub max_height: f32,
     pub min_width: f32,
     pub min_height: f32,
     pub pad: [f32; 4],
@@ -94,6 +95,7 @@ impl Default for Style {
             width: Length::Auto,
             height: Length::Auto,
             max_width: f32::INFINITY,
+            max_height: f32::INFINITY,
             min_width: 0.0,
             min_height: 0.0,
             pad: [0.0; 4],
@@ -149,6 +151,8 @@ pub(crate) struct EditSpec<M> {
     pub limit: usize,
     pub on_input: InputFn<M>,
     pub on_submit: Option<M>,
+    /// No caret: nobody is asked to write now.
+    pub rests: bool,
 }
 
 pub(crate) enum InputFn<M> {
@@ -244,6 +248,12 @@ impl<M> Node<M> {
         self
     }
 
+    /// Never higher than this: a [`scroll`](crate::scroll) inside starts to scroll.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.style.max_height = height;
+        self
+    }
+
     /// Never narrower than this.
     pub fn min_width(mut self, width: f32) -> Self {
         self.style.min_width = width;
@@ -298,7 +308,8 @@ impl<M> Node<M> {
         self
     }
 
-    pub(crate) fn round_top(mut self, radius: f32) -> Self {
+    /// Rounds only the upper corners: for something that stands on a line.
+    pub fn round_top(mut self, radius: f32) -> Self {
         self.style.radius = radius;
         self.style.corners = Corners::TOP;
         self
@@ -366,6 +377,7 @@ impl<M> Node<M> {
                 placeholder: e.placeholder,
                 size: e.size,
                 limit: e.limit,
+                rests: e.rests,
                 on_submit: e.on_submit.map(&f),
                 on_input: match e.on_input {
                     InputFn::Plain(i) => InputFn::Plain(Rc::new(move |s| f(i(s)))),

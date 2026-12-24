@@ -9,6 +9,7 @@ impl Style {
         self.width == d.width
             && self.height == d.height
             && self.max_width == d.max_width
+            && self.max_height == d.max_height
             && self.min_width == d.min_width
             && self.min_height == d.min_height
             && self.pad == d.pad

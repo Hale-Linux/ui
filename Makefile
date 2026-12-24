@@ -1,13 +1,14 @@
 PREFIX ?= /usr
 DESTDIR ?=
 LIBEXEC = $(DESTDIR)$(PREFIX)/libexec/hale
+UNITS = $(DESTDIR)$(PREFIX)/lib/systemd/system
 CARGO ?= cargo
 BRAND ?= ../brand
 export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
-PROGRAMS = hale-approve hale-approve-screen hale-ui-demo
+PROGRAMS = hale-approve hale-approve-screen hale-auth hale-greeter hale-ui-demo
 
-.PHONY: build check vm vm-monitors vm-approve vm-core vm-kwin desktop install tokens pictures clean
+.PHONY: build check vm vm-monitors vm-approve vm-core vm-kwin vm-login vm-whole desktop install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix --bin ,$(PROGRAMS))
@@ -39,6 +40,19 @@ vm-approve: build
 	cd tests/vm && python3 approve.py --tree $(TREE) --installed $(CURDIR)/build/root \
 		--examples $(CARGO_TARGET_DIR)/release/examples --demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/approve-vm
 
+# Runs the installed login screen with greetd, PAM, logind and polkit: make vm-login TREE=…
+vm-login: build
+	$(CARGO) build --release --locked -p hale-greeter --examples
+	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
+	cd tests/vm && python3 login.py --tree $(TREE) --installed $(CURDIR)/build/root \
+		--examples $(CARGO_TARGET_DIR)/release/examples --out $(CURDIR)/tests/out/login-vm
+
+# Boots the whole tree: from the login screen to KWin, passwords for polkit and sudo, and back: make vm-whole TREE=…
+vm-whole: build
+	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
+	cd tests/vm && python3 whole.py --tree $(TREE) --installed $(CURDIR)/build/root --size 1280x800 \
+		--demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/whole-vm
+
 # The same with the real system service: CORE is the DESTDIR of a make install in core.
 vm-core: build
 	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
@@ -63,9 +77,19 @@ desktop:
 		$(CARGO_TARGET_DIR)/release/hale-ui-demo $(CARGO_TARGET_DIR)/release/examples/fake-input
 
 install:
-	install -Dm 755 -t $(LIBEXEC) build/hale-approve build/hale-approve-screen
-	install -Dm 644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system crates/hale-approve/data/hale-approve.service
+	install -Dm 755 -t $(LIBEXEC) build/hale-approve build/hale-approve-screen build/hale-greeter build/hale-auth
+	ln -sfn hale-auth $(LIBEXEC)/hale-askpass
+	install -Dm 644 -t $(UNITS) crates/hale-approve/data/hale-approve.service
 	install -Dm 644 crates/hale-approve/data/hale-approve.pam $(DESTDIR)$(PREFIX)/lib/pam.d/hale-approve
+	install -Dm 644 crates/hale-greeter/data/config.toml $(DESTDIR)/etc/greetd/config.toml
+	install -Dm 644 crates/hale-greeter/data/greetd.conf $(UNITS)/greetd.service.d/hale.conf
+	install -Dm 644 crates/hale-greeter/data/plasmalogin.conf $(UNITS)/plasmalogin.service.d/hale.conf
+	ln -sfn getty@.service $(UNITS)/autovt@.service
+	install -Dm 644 crates/hale-greeter/data/tmpfiles.conf $(DESTDIR)$(PREFIX)/lib/tmpfiles.d/hale-greeter.conf
+	install -Dm 644 -t $(DESTDIR)$(PREFIX)/lib/systemd/user crates/hale-auth/data/hale-auth.service crates/hale-auth/data/hale-auth-spare.service
+	install -Dm 644 crates/hale-auth/data/plasma-polkit-agent.conf \
+		$(DESTDIR)$(PREFIX)/lib/systemd/user/plasma-polkit-agent.service.d/50-hale.conf
+	install -Dm 644 crates/hale-auth/data/askpass.sh $(DESTDIR)/etc/xdg/plasma-workspace/env/zz-hale-askpass.sh
 
 # Takes over the brand's tokens.
 tokens:

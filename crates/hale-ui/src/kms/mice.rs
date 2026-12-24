@@ -1,6 +1,10 @@
 //! Mice, touchpads and touchscreens, through libinput: it knows how each of them has to be treated.
 
-use super::{evdev, pointer::Motion};
+use super::{
+    access::{Access, Handle},
+    evdev,
+    pointer::Motion,
+};
 use input::{
     Event, Libinput, LibinputInterface,
     event::{
@@ -9,40 +13,51 @@ use input::{
         touch::{TouchEventPosition, TouchEventSlot},
     },
 };
-use rustix::fs::{Mode, OFlags, open};
+use rustix::{fs::OFlags, io::Errno};
 use std::{
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd},
     path::{Path, PathBuf},
 };
 
 const BTN_LEFT: u32 = 0x110;
 
-struct Open;
+/// Opens devices for libinput, which works with a copy of each.
+struct Open {
+    access: Access,
+    open: Vec<(RawFd, Handle)>,
+}
 
 impl LibinputInterface for Open {
     fn open_restricted(&mut self, path: &Path, flags: i32) -> Result<OwnedFd, i32> {
-        let flags = OFlags::from_bits_truncate(flags as u32) | OFlags::CLOEXEC;
-        open(path, flags, Mode::empty()).map_err(|e| -e.raw_os_error())
+        let number = |e: Errno| -e.raw_os_error();
+        let handle = self.access.open(path, OFlags::from_bits_truncate(flags as u32)).map_err(number)?;
+        let copy = rustix::io::fcntl_dupfd_cloexec(&handle, 3).map_err(number)?;
+        self.open.push((copy.as_raw_fd(), handle));
+        Ok(copy)
     }
 
     fn close_restricted(&mut self, fd: OwnedFd) {
-        drop(fd);
+        self.open.retain(|o| o.0 != fd.as_raw_fd());
     }
 }
 
 pub(super) struct Mice {
+    access: Access,
     context: Libinput,
     devices: Vec<(PathBuf, input::Device)>,
 }
 
 impl Mice {
-    pub fn new() -> Self {
-        Self { context: Libinput::new_from_path(Open), devices: Vec::new() }
+    pub fn new(access: Access) -> Self {
+        let context = Libinput::new_from_path(Open { access: access.clone(), open: Vec::new() });
+        Self { access, context, devices: Vec::new() }
     }
 
     /// Opens a device. False when it is no pointer, or when udev has not looked at it yet: try again then.
     pub fn add(&mut self, path: &Path) -> bool {
-        if self.devices.iter().any(|d| d.0 == path) || !evdev::Device::open(path).is_ok_and(|d| d.is_pointer()) {
+        if self.devices.iter().any(|d| d.0 == path)
+            || !evdev::Device::through(&self.access, path).is_ok_and(|d| d.is_pointer())
+        {
             return true;
         }
         let Some(mut device) = path.to_str().and_then(|p| self.context.path_add_device(p)) else { return false };

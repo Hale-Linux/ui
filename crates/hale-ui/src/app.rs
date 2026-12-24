@@ -29,6 +29,11 @@ pub trait App {
         let _ = cx;
     }
 
+    /// The first picture is on a monitor. Only a display of its own can tell a program this, not a desktop.
+    fn shown(&mut self, cx: &mut Cx<Self::Msg>) {
+        let _ = cx;
+    }
+
     /// A key that no component wanted: Esc, a shortcut, or a key coming up.
     fn key(&mut self, key: &Key, cx: &mut Cx<Self::Msg>) {
         let _ = (key, cx);

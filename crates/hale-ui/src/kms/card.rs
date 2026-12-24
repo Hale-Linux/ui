@@ -1,20 +1,20 @@
 //! A display device: which monitors hang on it, and how each of them is driven.
 
-use super::sys;
+use super::{
+    access::{Access, Handle},
+    sys,
+};
 use drm::{
     ClientCapability, Device as _, DriverCapability,
     control::{
         Device as _, Mode, ModeTypeFlags, PlaneType, ResourceHandle, connector, crtc, framebuffer, plane, property,
     },
 };
-use rustix::{
-    fs::{Mode as Access, OFlags, open},
-    ioctl::Opcode,
-};
+use rustix::{fs::OFlags, ioctl::Opcode};
 use std::{
     collections::HashSet,
     fs, io,
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
 };
 
@@ -48,7 +48,7 @@ struct CloseFb {
 }
 
 pub(super) struct Card {
-    fd: OwnedFd,
+    fd: Handle,
     path: PathBuf,
     driver: String,
 }
@@ -89,7 +89,7 @@ impl Plan {
 
 impl Card {
     /// The devices that can show pictures at all.
-    pub fn all() -> Vec<Self> {
+    pub fn all(access: &Access) -> Vec<Self> {
         let mut paths: Vec<_> = fs::read_dir("/dev/dri")
             .into_iter()
             .flatten()
@@ -98,12 +98,11 @@ impl Card {
             .map(|e| e.path())
             .collect();
         paths.sort();
-        paths.iter().filter_map(|p| Self::open(p).ok()).collect()
+        paths.iter().filter_map(|p| Self::open(access, p).ok()).collect()
     }
 
-    fn open(path: &Path) -> io::Result<Self> {
-        let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK;
-        let fd = open(path, flags, Access::empty())?;
+    fn open(access: &Access, path: &Path) -> io::Result<Self> {
+        let fd = access.open(path, OFlags::RDWR | OFlags::NONBLOCK)?;
         let mut card = Self { fd, path: path.to_owned(), driver: String::new() };
         card.driver = card.get_driver()?.name().to_string_lossy().into_owned();
         if card.get_driver_capability(DriverCapability::DumbBuffer)? == 0 || card.resource_handles()?.crtcs().is_empty()
@@ -129,11 +128,19 @@ impl Card {
 
     /// Becomes the one program that may change what is shown.
     pub fn take(&self) -> io::Result<()> {
-        self.acquire_master_lock()
+        // The seat manager does it for us, whenever our session is in front.
+        if self.fd.is_lent() { Ok(()) } else { self.acquire_master_lock() }
     }
 
     pub fn leave(&self) {
-        let _ = self.release_master_lock();
+        if !self.fd.is_lent() {
+            let _ = self.release_master_lock();
+        }
+    }
+
+    /// Whether another program draws on this monitor now, or nobody does.
+    pub fn is_taken_over(&self, plan: &Plan, ours: &[framebuffer::Handle]) -> bool {
+        self.get_crtc(plan.crtc).map_or(true, |c| c.framebuffer().is_none_or(|fb| !ours.contains(&fb)))
     }
 
     /// Forgets a picture but leaves it on its monitor: the next program draws over it, and the monitor
