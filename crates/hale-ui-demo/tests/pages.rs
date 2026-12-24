@@ -1,4 +1,5 @@
-//! Draws the pages in all colours, languages and sizes. With `HALE_UI_OUT` set, the pictures are kept.
+//! Draws the pages in all colours, languages and sizes. With `HALE_UI_OUT` set, all pictures are written
+//! there; some are compared with those in `tests/pictures`, see [`Stage::compare`].
 
 use hale_ui::prelude::*;
 use hale_ui_demo::{Gallery, PAGES};
@@ -6,6 +7,8 @@ use hale_ui_demo::{Gallery, PAGES};
 #[test]
 fn every_page_can_be_drawn() {
     let out = std::env::var("HALE_UI_OUT").ok();
+    let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/pictures");
+    let mut wrong = Vec::new();
     for page in 0..PAGES {
         for (w, h, scale) in [(1920, 1080, 1.0), (1366, 768, 1.0), (3840, 2160, 2.0)] {
             for (mood, lang) in [(Mood::Night, Lang::Tr), (Mood::Day, Lang::En), (Mood::Approval, Lang::Tr)] {
@@ -18,10 +21,14 @@ fn every_page_can_be_drawn() {
                 if let Some(dir) = &out {
                     stage.save(format!("{dir}/gallery/{}-{w}-{mood:?}-{}.png", page + 1, lang.code())).unwrap();
                 }
+                if w == 1366 && (mood == Mood::Night || page % 2 == 0) {
+                    wrong.extend(stage.compare(format!("{kept}/{}-{mood:?}.png", page + 1)).err());
+                }
                 assert!(stage.is_consistent(), "partial drawing left something behind on page {page}");
             }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
