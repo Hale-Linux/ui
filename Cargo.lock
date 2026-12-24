@@ -176,6 +176,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hale-greeter"
+version = "0.1.0"
+dependencies = [
+ "hale-told",
+ "hale-ui",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "hale-told"
+version = "0.1.0"
+dependencies = [
+ "hale-ui",
+]
+
+[[package]]
 name = "hale-ui"
 version = "0.1.0"
 dependencies = [

@@ -1,13 +1,14 @@
 PREFIX ?= /usr
 DESTDIR ?=
 LIBEXEC = $(DESTDIR)$(PREFIX)/libexec/hale
+UNITS = $(DESTDIR)$(PREFIX)/lib/systemd/system
 CARGO ?= cargo
 BRAND ?= ../brand
 export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
-PROGRAMS = hale-approve hale-approve-screen hale-ui-demo
+PROGRAMS = hale-approve hale-approve-screen hale-greeter hale-ui-demo
 
-.PHONY: build check vm vm-monitors vm-approve desktop install tokens pictures clean
+.PHONY: build check vm vm-monitors vm-approve vm-login desktop install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix --bin ,$(PROGRAMS))
@@ -38,6 +39,13 @@ vm-approve: build
 	cd tests/vm && python3 approve.py --tree $(TREE) --installed $(CURDIR)/build/root \
 		--examples $(CARGO_TARGET_DIR)/release/examples --demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/approve-vm
 
+# Runs the installed login screen with greetd, PAM, logind and polkit: make vm-login TREE=…
+vm-login: build
+	$(CARGO) build --release --locked -p hale-greeter --examples
+	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
+	cd tests/vm && python3 login.py --tree $(TREE) --installed $(CURDIR)/build/root \
+		--examples $(CARGO_TARGET_DIR)/release/examples --out $(CURDIR)/tests/out/login-vm
+
 # Shows it as a window and as an overlay in the KWin of the same image; needs proot, see tests/wayland/kwin.sh
 desktop:
 	$(CARGO) build --release --locked -p hale-ui -p hale-ui-demo --example fake-input --bin hale-ui-demo
@@ -45,9 +53,12 @@ desktop:
 		$(CARGO_TARGET_DIR)/release/hale-ui-demo $(CARGO_TARGET_DIR)/release/examples/fake-input
 
 install:
-	install -Dm 755 -t $(LIBEXEC) build/hale-approve build/hale-approve-screen
-	install -Dm 644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system crates/hale-approve/data/hale-approve.service
+	install -Dm 755 -t $(LIBEXEC) build/hale-approve build/hale-approve-screen build/hale-greeter
+	install -Dm 644 -t $(UNITS) crates/hale-approve/data/hale-approve.service
 	install -Dm 644 crates/hale-approve/data/hale-approve.pam $(DESTDIR)$(PREFIX)/lib/pam.d/hale-approve
+	install -Dm 644 crates/hale-greeter/data/config.toml $(DESTDIR)/etc/greetd/config.toml
+	install -Dm 644 crates/hale-greeter/data/greetd.conf $(UNITS)/greetd.service.d/hale.conf
+	ln -sfn getty@.service $(UNITS)/autovt@.service
 
 # Takes over the brand's tokens.
 tokens:
