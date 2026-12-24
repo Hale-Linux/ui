@@ -65,16 +65,16 @@ impl<A: App> Seat<A> {
             Terminal::Number(n) => Some(Vt::take(Some(n))?),
             Terminal::None => None,
         };
-        let mut display = Display { outputs: Vec::new(), on: Vec::new(), cards: Vec::new(), vt, signals };
+        let mut display = Display::new(vt, signals);
         let start = Instant::now();
         while let Err(e) = display.light(setup.keep_mode, setup.scale) {
-            if display.signals.take() & sys::END != 0 {
+            if display.signals().take() & sys::END != 0 {
                 return Err(io::ErrorKind::Interrupted.into());
             }
             if setup.patience.is_some_and(|p| start.elapsed() > p) {
                 return Err(e);
             }
-            wait(&mut [PollFd::new(display.signals.bell(), PollFlags::IN)], Duration::from_millis(150));
+            wait(&mut [PollFd::new(display.signals().bell(), PollFlags::IN)], Duration::from_millis(150));
         }
         let mut seat = Self {
             engine: Engine::new(app, options),
@@ -221,7 +221,7 @@ impl<A: App> Seat<A> {
 
         let mut fds = vec![
             PollFd::from_borrowed_fd(self.engine.bell(), PollFlags::IN),
-            PollFd::new(self.display.signals.bell(), PollFlags::IN),
+            PollFd::new(self.display.signals().bell(), PollFlags::IN),
         ];
         fds.extend(self.uevents.iter().map(|u| PollFd::from_borrowed_fd(u.as_fd(), PollFlags::IN)));
         let cards = fds.len();
@@ -376,7 +376,7 @@ impl<A: App> Seat<A> {
 
     /// The terminal and the service manager speak in signals.
     fn signals(&mut self) -> io::Result<Option<i32>> {
-        let got = self.display.signals.take();
+        let got = self.display.signals().take();
         if got & sys::END != 0 {
             return Ok(Some(STOPPED));
         }

@@ -118,18 +118,31 @@ impl Signals {
 
     /// What arrived since the last call, as a set of [`RELEASE`], [`ACQUIRE`] and [`END`].
     pub fn take(&self) -> u8 {
-        let mut count = [0; 8];
-        let _ = rustix::io::read(&self.bell, &mut count);
-        PENDING.swap(0, Ordering::SeqCst)
+        take(&self.bell)
     }
+
+    /// From now on only the terminal is listened to; the wish to end does again what it did before.
+    pub fn only_terminal(&mut self) {
+        let ends = |s: c_int| WATCHED.contains(&(s, END));
+        self.before.extract_if(.., |b| ends(b.0)).for_each(|b| put_back(&b));
+    }
+}
+
+/// See [`Signals::take`].
+pub(super) fn take(bell: &OwnedFd) -> u8 {
+    let mut count = [0; 8];
+    let _ = rustix::io::read(bell, &mut count);
+    PENDING.swap(0, Ordering::SeqCst)
+}
+
+fn put_back((signal, old): &(c_int, libc::sigaction)) {
+    // SAFETY: exactly what sigaction returned for this signal.
+    unsafe { libc::sigaction(*signal, old, std::ptr::null_mut()) };
 }
 
 impl Drop for Signals {
     fn drop(&mut self) {
-        for (signal, old) in &self.before {
-            // SAFETY: puts back exactly what sigaction returned for this signal.
-            unsafe { libc::sigaction(*signal, old, std::ptr::null_mut()) };
-        }
+        self.before.iter().for_each(put_back);
         BELL.store(-1, Ordering::SeqCst);
     }
 }

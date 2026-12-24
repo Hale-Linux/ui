@@ -100,8 +100,10 @@ pub fn run<A: App>(app: A, options: Options, setup: Setup) -> io::Result<i32> {
 }
 
 /// Like [`run`], but the last picture stays on the monitors until the returned value is dropped. That
-/// closes the gap between a login screen and the desktop it starts: drop it once the desktop draws. The
-/// terminal is not given back; the next program on it sets its own modes.
+/// closes the gap between a login screen and the desktop it starts: drop it once the desktop draws.
+///
+/// The next program may take over the same terminal or switch to another one. When neither has happened
+/// by the time the value is dropped, the old terminal comes back as after [`run`].
 pub fn run_and_stay<A: App>(app: A, options: Options, setup: Setup) -> io::Result<(i32, Stay)> {
     let (code, display) = seat::Seat::open(app, options, setup)?.run()?;
     Ok((code, Stay(display.linger())))
