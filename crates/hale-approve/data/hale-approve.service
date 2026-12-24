@@ -1,0 +1,53 @@
+[Unit]
+Description=Approval screen
+Documentation=https://github.com/Hale-Linux/ui
+After=haled-approve.socket systemd-logind.service
+ConditionPathExists=/dev/tty0
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/hale/hale-approve
+# When everything was killed at once, nobody else is left to bring the desktop back.
+ExecStopPost=-/usr/libexec/hale/hale-approve --give-back
+Restart=always
+RestartSec=500ms
+RestartSteps=5
+RestartMaxDelaySec=30s
+TimeoutStopSec=10s
+OOMPolicy=continue
+OOMScoreAdjust=-500
+RuntimeDirectory=hale-approve
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# It needs the terminals, the keyboards and the display, and nothing else.
+DevicePolicy=closed
+DeviceAllow=char-tty rw
+DeviceAllow=char-input rw
+DeviceAllow=char-drm rw
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_TTY_CONFIG CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+#%PAM-1.0
+# The approval screen asks for the password of the person whose request it is. Only for the password:
+# a finger on a sensor could be meant for something else.
+auth       substack     password-auth
+account    include      password-auth

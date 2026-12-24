@@ -5,12 +5,12 @@ CARGO ?= cargo
 BRAND ?= ../brand
 export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
-PROGRAMS = hale-approve hale-ui-demo
+PROGRAMS = hale-approve hale-approve-screen hale-ui-demo
 
 .PHONY: build check vm desktop install tokens pictures clean
 
 build:
-	$(CARGO) build --release --locked $(addprefix -p ,$(PROGRAMS))
+	$(CARGO) build --release --locked $(addprefix --bin ,$(PROGRAMS))
 	install -d build
 	cd $(CARGO_TARGET_DIR)/release && install -m 755 $(PROGRAMS) $(CURDIR)/build/
 
@@ -32,7 +32,9 @@ desktop:
 		$(CARGO_TARGET_DIR)/release/hale-ui-demo $(CARGO_TARGET_DIR)/release/examples/fake-input
 
 install:
-	install -Dm 755 build/hale-approve $(LIBEXEC)/hale-approve
+	install -Dm 755 -t $(LIBEXEC) build/hale-approve build/hale-approve-screen
+	install -Dm 644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system crates/hale-approve/data/hale-approve.service
+	install -Dm 644 crates/hale-approve/data/hale-approve.pam $(DESTDIR)$(PREFIX)/lib/pam.d/hale-approve
 
 # Takes over the brand's tokens.
 tokens:
