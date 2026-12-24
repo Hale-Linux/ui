@@ -111,7 +111,7 @@ pub use parts::*;
 pub use picture::Picture;
 pub use raster::{Icon, RingState};
 pub use secret::Secret;
-pub use sky::{moon, night_sky};
+pub use sky::{dithered, moon, night_edges, night_sky};
 pub use text::Face;
 pub use tokens::{Color, Ink, Mood, Palette};
 

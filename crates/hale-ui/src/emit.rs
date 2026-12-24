@@ -5,7 +5,7 @@ use crate::{
     geom::{Px, Rect},
     lang::Words,
     layout::{Body, Laid},
-    node::{InputFn, Value},
+    node::{EditSpec, InputFn, Value},
     raster::{Corners, RingShape, RingState},
     scene::{Item, Shape, Studio},
     text::{Mask, Shaped},
@@ -164,7 +164,7 @@ impl<'a, M: Clone + 'static> Emitter<'a, M> {
                 self.emit(*inner, x, y, clip);
             }
             Body::Edit { spec, text, hint } => {
-                let slide = self.edit(id, &spec.value, &text, hint, content, clip);
+                let slide = self.edit(id, &spec, &text, hint, content, clip);
                 let what = What::Edit {
                     value: spec.value,
                     on_input: spec.on_input,
@@ -220,7 +220,8 @@ impl<'a, M: Clone + 'static> Emitter<'a, M> {
     }
 
     /// Draws a line of text that is being written, and returns how far it is moved to the left.
-    fn edit(&mut self, id: Id, value: &Value, text: &Rc<Shaped>, hint: bool, area: Rect, clip: Rect) -> f32 {
+    fn edit(&mut self, id: Id, spec: &EditSpec<M>, text: &Rc<Shaped>, hint: bool, area: Rect, clip: Rect) -> f32 {
+        let value = &spec.value;
         let scale = self.env.scale;
         let focused = self.env.focus == Some(id);
         let caret = self.ui.carets.get(&id).copied().unwrap_or_default();
@@ -239,7 +240,7 @@ impl<'a, M: Clone + 'static> Emitter<'a, M> {
             self.fill(mark, view, Ink::Selection, 0.0);
         }
         self.text(text.clone(), left, (area.y * scale).round() as i32, view);
-        if focused {
+        if focused && !spec.rests {
             let high = area.h - 2.0;
             let x = ((left + at) / scale).min(area.x + area.w - 2.0);
             self.fill(Rect::new(x, area.y + 1.0, 2.0, high), view, Ink::Accent, 0.0);

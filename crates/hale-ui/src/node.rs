@@ -149,6 +149,8 @@ pub(crate) struct EditSpec<M> {
     pub limit: usize,
     pub on_input: InputFn<M>,
     pub on_submit: Option<M>,
+    /// No caret: nobody is asked to write now.
+    pub rests: bool,
 }
 
 pub(crate) enum InputFn<M> {
@@ -298,7 +300,8 @@ impl<M> Node<M> {
         self
     }
 
-    pub(crate) fn round_top(mut self, radius: f32) -> Self {
+    /// Rounds only the upper corners: for something that stands on a line.
+    pub fn round_top(mut self, radius: f32) -> Self {
         self.style.radius = radius;
         self.style.corners = Corners::TOP;
         self
@@ -366,6 +369,7 @@ impl<M> Node<M> {
                 placeholder: e.placeholder,
                 size: e.size,
                 limit: e.limit,
+                rests: e.rests,
                 on_submit: e.on_submit.map(&f),
                 on_input: match e.on_input {
                     InputFn::Plain(i) => InputFn::Plain(Rc::new(move |s| f(i(s)))),

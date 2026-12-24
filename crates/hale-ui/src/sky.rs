@@ -31,6 +31,23 @@ pub fn moon(width: f32, height: f32) -> (f32, f32, f32) {
     (v.cx as f32, v.cy as f32, (PLACE.2 * v.unit) as f32)
 }
 
+/// The average colours of the plain night sky at its upper and lower edge, 0 to 255: between them runs the
+/// even gradient behind the boot screen.
+pub fn night_edges() -> [[f32; 3]; 2] {
+    let (view, near) = (View::new(96.0, 54.0), Near::new());
+    [0.5, 53.5].map(|y| {
+        let mut sum = [0.0; 3];
+        for x in 0..96 {
+            let (dx, dy) = ((f64::from(x) + 0.5 - view.cx) / view.unit, (y - view.cy) / view.unit);
+            let base = plain((y / view.h) as f32, veil(PLACE.0 + dx, PLACE.1 + dy) as f32);
+            for (s, haze) in sum.iter_mut().zip(near.haze) {
+                *s += near.srgb.at(base * haze) / 96.0;
+            }
+        }
+        sum
+    })
+}
+
 struct View {
     cx: f64,
     cy: f64,
@@ -120,7 +137,7 @@ impl Sky {
 
     /// Fills `row` with the pixels of row `y`, from column `x` on.
     fn row(&self, x: u32, y: u32, row: &mut [u32]) {
-        let (first, y) = (x as usize, y as f32 + 0.5);
+        let (first, top, y) = (x as usize, y as usize, y as f32 + 0.5);
         let v = y / self.step;
         let (j, fv) = (v as usize, v.fract());
         let above = j * self.columns;
@@ -139,7 +156,6 @@ impl Sky {
         // Half the width of the circles that bound the band, in this row.
         let half = |r: f32| (r * r - dy * dy).max(0.0).sqrt();
         let (inner, outer) = (half(r + BAND.0), half(r + BAND.1));
-        let grain = 0.005_837_15 * y;
         for (i, p) in row.iter_mut().enumerate() {
             let at = (first + i) as f32 + 0.5;
             let u = at / self.step;
@@ -158,10 +174,7 @@ impl Sky {
                 let (a, b) = (line[column - from], line[column - from + 1]);
                 std::array::from_fn(|k| a[k] + (b[k] - a[k]) * fu)
             };
-            // Rounding against fine noise hides the steps of eight bits.
-            let noise = (52.982_918 * (0.067_110_56 * at + grain).fract()).fract();
-            let part = |v: f32| (v + noise).clamp(0.0, 255.0) as u32;
-            *p = 0xFF00_0000 | part(color[0]) << 16 | part(color[1]) << 8 | part(color[2]);
+            *p = dithered(color, first + i, top);
         }
     }
 }
@@ -193,7 +206,7 @@ impl Near {
     /// The colour at a distance from the middle of the ring, with `horizon` from 0 at the top of the
     /// screen to 1 at the bottom and cloud from 0 to 1.
     fn exact(&self, dx: f32, dy: f32, horizon: f32, c: f32) -> [f32; 3] {
-        let mut base = 0.0118 + 0.0036 * horizon * horizon + 0.0046 * c * (0.55 + 0.45 * horizon);
+        let mut base = plain(horizon, c);
         let d = (dx * dx + dy * dy).sqrt();
         let out = d - PLACE.2 as f32;
         if out < 0.0 {
@@ -221,6 +234,21 @@ impl Near {
             self.srgb.at(l)
         })
     }
+}
+
+/// A colour from 0 to 255 as a solid pixel. Rounding against fine noise hides the steps of eight bits, which
+/// would be visible as stripes in a dark and even sky.
+pub fn dithered(color: [f32; 3], x: usize, y: usize) -> u32 {
+    // The numbers are positive and small, and this is much faster than `fract`.
+    let rest = |v: f32| v - (v as i32) as f32;
+    let noise = rest(52.982_918 * rest(0.067_110_56 * (x as f32 + 0.5) + 0.005_837_15 * (y as f32 + 0.5)));
+    let part = |v: f32| (v + noise).clamp(0.0, 255.0) as u32;
+    0xFF00_0000 | part(color[0]) << 16 | part(color[1]) << 8 | part(color[2])
+}
+
+/// How light the sky is without the ring, in the same terms as [`Near::exact`].
+fn plain(horizon: f32, c: f32) -> f32 {
+    0.0118 + 0.0036 * horizon * horizon + 0.0046 * c * (0.55 + 0.45 * horizon)
 }
 
 /// The thin veil that makes ring, glow and sky uneven together, 0 to 1.
@@ -323,6 +351,15 @@ mod tests {
         (1604, 275, [102, 89, 76]),
         (1919, 1079, [29, 30, 34]),
     ];
+
+    #[test]
+    fn the_even_sky_is_that_of_the_boot_screen() {
+        // Window.SetBackgroundTopColor and …BottomColor in the script of the Plymouth theme.
+        let want = [[0.0994, 0.1056, 0.1180], [0.1217, 0.1288, 0.1429]];
+        for (got, want) in night_edges().iter().flatten().zip(want.iter().flatten()) {
+            assert!((got / 255.0 - want).abs() < 0.002, "{:?}", night_edges().map(|e| e.map(|v| v / 255.0)));
+        }
+    }
 
     #[test]
     fn every_run_of_a_row_gives_the_same_pixels() {

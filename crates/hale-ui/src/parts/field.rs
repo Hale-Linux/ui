@@ -23,6 +23,8 @@ pub struct Field<M> {
     reveal: Option<M>,
     limit: usize,
     size: f32,
+    bare: bool,
+    rests: bool,
 }
 
 /// A text field on a line. `on_input` gets the whole new text after every change.
@@ -61,6 +63,8 @@ impl<M> Field<M> {
             reveal: None,
             limit: 256,
             size: 18.0,
+            bare: false,
+            rests: false,
         }
     }
 
@@ -103,6 +107,20 @@ impl<M> Field<M> {
         self
     }
 
+    /// Only what is written, without label, line and messages: for a page that draws its own line and says
+    /// the rest itself.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// Hides the caret while nobody is asked to write, because the program is busy with the last answer. What is
+    /// typed still counts.
+    pub fn resting(mut self, rests: bool) -> Self {
+        self.rests = rests;
+        self
+    }
+
     /// The size of the text: 18, or 22 for a page that is about this one field.
     pub fn size(mut self, size: f32) -> Self {
         self.size = size;
@@ -135,9 +153,13 @@ impl<M: Clone + 'static> From<Field<M>> for Node<M> {
                 limit: f.limit,
                 on_input: f.on_input,
                 on_submit: f.on_submit,
+                rests: f.rests,
             }))
             .id(id)
             .width(FILL);
+            if f.bare {
+                return edit;
+            }
             let mut line = vec![edit];
             if hidden && focused && !env.layout.is_empty() {
                 line.push(text(env.layout.clone()).size(14.0).ink(Ink::Text3).into());
