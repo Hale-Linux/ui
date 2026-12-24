@@ -36,6 +36,7 @@ wayland-protocols = { version = "0.32", optional = true, features = ["client", "
 serde_json = { workspace = true }
 
 [dev-dependencies]
+drm-ffi = "0.9.1"
 serde_json = { workspace = true }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 
@@ -45,3 +46,7 @@ workspace = true
 [[example]]
 name = "fake-input"
 required-features = ["wayland"]
+
+[[example]]
+name = "grab"
+required-features = ["kms", "headless"]

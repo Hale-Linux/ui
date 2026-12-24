@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR = $(CURDIR)/build/cargo
 
 PROGRAMS = hale-approve hale-approve-screen hale-ui-demo
 
-.PHONY: build check vm desktop install tokens pictures clean
+.PHONY: build check vm vm-monitors vm-approve desktop install tokens pictures clean
 
 build:
 	$(CARGO) build --release --locked $(addprefix --bin ,$(PROGRAMS))
@@ -24,6 +24,19 @@ check:
 # Shows the demo on a real kernel in QEMU: make vm TREE=/path/to/an/unpacked/image
 vm: build
 	cd tests/vm && python3 demo.py --tree $(TREE) --program $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/vm
+
+# Two monitors, page flips, plugging in and out, saving power, other terminals: make vm-monitors TREE=…
+vm-monitors: build
+	$(CARGO) build --release --locked -p hale-ui --example grab
+	cd tests/vm && python3 monitors.py --tree $(TREE) --program $(CURDIR)/build/hale-ui-demo \
+		--grab $(CARGO_TARGET_DIR)/release/examples/grab --out $(CURDIR)/tests/out/monitors
+
+# Runs the installed approval screen on that kernel, with systemd, logind and PAM: make vm-approve TREE=…
+vm-approve: build
+	$(CARGO) build --release --locked -p hale-approve --examples
+	rm -rf build/root && $(MAKE) install DESTDIR=$(CURDIR)/build/root
+	cd tests/vm && python3 approve.py --tree $(TREE) --installed $(CURDIR)/build/root \
+		--examples $(CARGO_TARGET_DIR)/release/examples --demo $(CURDIR)/build/hale-ui-demo --out $(CURDIR)/tests/out/approve-vm
 
 # Shows it as a window and as an overlay in the KWin of the same image; needs proot, see tests/wayland/kwin.sh
 desktop:

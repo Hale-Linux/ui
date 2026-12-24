@@ -21,6 +21,7 @@ Options:
     --size WxH --scale S                                 for png
     --terminal new|none|N   --layout NAME   --grab   --no-pointer    for kms
     --sleep SECONDS     switch the monitors off after so long without a touch
+    --stay SECONDS      leave the last picture standing for so long after the end
 Keys: F1 F2 page, F3 colours, F4 language, F5 motion, Esc ends";
 
 struct Wanted {
@@ -32,12 +33,13 @@ struct Wanted {
     scale: f32,
     options: Options,
     setup: kms::Setup,
+    stay: Option<Duration>,
 }
 
 fn read(mut args: impl Iterator<Item = String>) -> Result<Wanted, String> {
     let options = Options { lang: Lang::detect(), ..Options::default() };
     let (mut way, mut file, mut page, mut size, mut scale) = ("kms".to_owned(), String::new(), 0, (1920, 1080), 1.0);
-    let (mut options, mut setup) = (options, kms::Setup::default());
+    let (mut options, mut setup, mut stay) = (options, kms::Setup::default(), None);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         let bad = |what: &str| format!("{what} is not a value for {arg}");
@@ -80,14 +82,15 @@ fn read(mut args: impl Iterator<Item = String>) -> Result<Wanted, String> {
             "--layout" => setup.layout = value()?,
             "--grab" => setup.grab = true,
             "--no-pointer" => setup.pointer = false,
-            "--sleep" => {
+            "--sleep" | "--stay" => {
                 let v = value()?;
-                setup.sleep_after = Some(Duration::from_secs(v.parse().map_err(|_| bad(&v))?));
+                let time = Some(Duration::from_secs(v.parse().map_err(|_| bad(&v))?));
+                *(if arg == "--sleep" { &mut setup.sleep_after } else { &mut stay }) = time;
             }
             _ => return Err(format!("{arg} is unknown\n{HELP}")),
         }
     }
-    Ok(Wanted { way, file, page, runs: true, size, scale, options, setup })
+    Ok(Wanted { way, file, page, runs: true, size, scale, options, setup, stay })
 }
 
 fn show(w: Wanted) -> std::io::Result<i32> {
@@ -96,6 +99,12 @@ fn show(w: Wanted) -> std::io::Result<i32> {
             let mut stage = Stage::new(Gallery::new(w.page, false), w.size.0, w.size.1, w.scale, w.options);
             stage.advance(700.0);
             stage.save(&w.file).map(|()| 0)
+        }
+        "kms" if w.stay.is_some() => {
+            let (code, picture) = kms::run_and_stay(Gallery::new(w.page, w.runs), w.options, w.setup)?;
+            std::thread::sleep(w.stay.unwrap_or_default());
+            drop(picture);
+            Ok(code)
         }
         "kms" => kms::run(Gallery::new(w.page, w.runs), w.options, w.setup),
         "overlay" => wayland::run(Gallery::prompt(), w.options, Surface::Overlay { name: "hale-ui-demo".to_owned() }),

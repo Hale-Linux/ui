@@ -180,6 +180,7 @@ name = "hale-ui"
 version = "0.1.0"
 dependencies = [
  "drm",
+ "drm-ffi",
  "input",
  "libc",
  "png",
