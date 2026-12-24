@@ -8,8 +8,9 @@ CARD = "/dev/dri/card0"
 
 
 def background(vm, command):
-    """Starts a program that goes on while the test does."""
-    vm.run(f"setsid {command} >/run/background 2>&1 </dev/null &")
+    """Starts a program that goes on while the test does. Without disown the shell says when it was killed, in the
+    middle of a later answer: an ended program then looks like one that runs."""
+    vm.run(f"setsid {command} >/run/background 2>&1 </dev/null & disown")
 
 
 def free(t, when):
@@ -95,6 +96,7 @@ def monitors(t, request, rounds=20, blind=4):
 
     # One of the system is never ended. Then the screen gives up, and nothing is approved.
     background(vm, f"rival hold {CARD} 0")
+    t.until("the program waits", lambda: vm.run("cat /run/background", check=False).startswith("waits"))
     vm.press(*CHORD)
     t.until("it gives up", lambda: "cannot be shown" in vm.run("journalctl -b -u hale-approve -o cat", check=False), 60)
     t.check("a program of the system is left alone, and the desktop comes back", t.closed(60) and bool(vm.run("pidof rival", check=False)))

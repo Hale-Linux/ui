@@ -303,7 +303,7 @@ def prepare(args, gpu, services):
     pack.folder(args.installed)
     pack.outside(args.demo, "usr/bin/hale-ui-demo")
     pack.add(*(f"usr/lib64/security/pam_{m}.so" for m in "env faildelay unix deny permit localuser succeed_if faillock".split()),
-             "usr/bin/unix_chkpwd", "usr/bin/chmod", "usr/bin/cp", "usr/bin/setfacl", "usr/bin/uniq",
+             "usr/bin/unix_chkpwd", "usr/bin/chmod", "usr/bin/cp", "usr/bin/setfacl", "usr/bin/uniq", "usr/bin/umount",
              "usr/lib/systemd/system/sys-kernel-debug.mount", "etc/pam.d/password-auth", "etc/pam.d/other", "etc/login.defs", "etc/security")
     person(pack, args.tree)
     units = "usr/lib/systemd/system"
