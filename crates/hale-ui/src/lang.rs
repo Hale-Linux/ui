@@ -27,12 +27,21 @@ impl Lang {
                 _ => {}
             }
         }
-        std::fs::read_to_string("/etc/locale.conf")
-            .ok()
-            .and_then(|f| {
-                f.lines().find_map(|l| l.strip_prefix("LANG=").map(|v| Self::from_locale(v.trim_matches('"'))))
-            })
-            .unwrap_or_default()
+        Self::of_settings().unwrap_or_default()
+    }
+
+    /// The language of the system first, then of the running program. For services that start with the
+    /// computer: at its very first start they run before the language has been written down.
+    pub fn of_system() -> Self {
+        Self::of_settings().unwrap_or_else(Self::detect)
+    }
+
+    fn of_settings() -> Option<Self> {
+        Self::in_settings(&std::fs::read_to_string("/etc/locale.conf").ok()?)
+    }
+
+    fn in_settings(text: &str) -> Option<Self> {
+        text.lines().find_map(|l| l.strip_prefix("LANG=").map(|v| Self::from_locale(v.trim_matches('"'))))
     }
 
     /// The code used in contracts, `tr` or `en`.
@@ -192,6 +201,13 @@ pub fn date(day: u8, month: u8, weekday: u8) -> Words {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_of_the_system_name_the_language() {
+        assert_eq!(Lang::in_settings("LC_TIME=de_DE.UTF-8\nLANG=\"tr_TR.UTF-8\"\n"), Some(Lang::Tr));
+        assert_eq!(Lang::in_settings("LANG=en_US.UTF-8\n"), Some(Lang::En));
+        assert_eq!(Lang::in_settings("LC_TIME=tr_TR.UTF-8\n"), None);
+    }
 
     #[test]
     fn sizes_are_written_the_way_each_language_does() {

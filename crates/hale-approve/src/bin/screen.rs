@@ -39,7 +39,7 @@ fn main() -> ExitCode {
         patience: Some(Duration::from_secs(5)),
         ..Setup::default()
     };
-    let options = Options { lang: Lang::detect(), mood: Mood::Approval, still: false };
+    let options = Options { lang: Lang::of_system(), mood: Mood::Approval, still: false };
     match kms::run(Flow::new(System::new(socket)), options, setup) {
         // Somebody went to another terminal, or the service is stopped: both are orderly.
         Ok(0 | kms::LEFT | kms::STOPPED) => ExitCode::SUCCESS,
