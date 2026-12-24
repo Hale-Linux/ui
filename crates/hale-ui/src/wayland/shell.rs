@@ -28,8 +28,21 @@ pub(super) enum Shell {
         solid: Option<Region>,
     },
     Overlay {
-        _layer: LayerSurface,
+        layer: LayerSurface,
     },
+}
+
+impl Shell {
+    /// Asks for the keyboard anew. KWin hands it to every window that opens, also below an overlay that wants
+    /// it for itself, and back only to an overlay that begins to want it.
+    pub fn ask_for_keyboard(&self) {
+        if let Shell::Overlay { layer } = self {
+            for wish in [KeyboardInteractivity::None, KeyboardInteractivity::Exclusive] {
+                layer.set_keyboard_interactivity(wish);
+                layer.commit();
+            }
+        }
+    }
 }
 
 /// Asks the desktop for a surface.
@@ -57,7 +70,7 @@ pub(super) fn open(
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
             layer.commit();
-            Shell::Overlay { _layer: layer }
+            Shell::Overlay { layer }
         }
     };
     let viewports: Option<WpViewporter> = globals.bind(q, 1..=1, Ours).ok();

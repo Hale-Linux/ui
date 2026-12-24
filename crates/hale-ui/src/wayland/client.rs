@@ -24,7 +24,10 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler},
 };
-use std::io;
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use wayland_client::{
     Connection, EventQueue, Proxy, QueueHandle,
     globals::{GlobalList, registry_queue_init},
@@ -46,6 +49,10 @@ const BTN_LEFT: u32 = 0x110;
 
 /// An overlay that the desktop took away so often without ever showing it does not come back.
 const REFUSED: u8 = 20;
+
+/// So often in this time an overlay takes the keyboard back. Two overlays must not fight for it for ever.
+const TAKES: usize = 3;
+const TAKES_IN: Duration = Duration::from_secs(5);
 
 /// Marks the objects of the protocols that the client toolkit has no handler for.
 pub(super) struct Ours;
@@ -72,6 +79,8 @@ pub(super) struct Client {
     caps: bool,
     layouts: Vec<String>,
     layout: u32,
+    /// When the overlay had to take the keyboard back lately.
+    taken: Vec<Instant>,
     /// Keys that are held, to let go of them when the focus leaves.
     down: Vec<KeyEvent>,
     delay: Option<(f64, f64)>,
@@ -103,6 +112,7 @@ impl Client {
             caps: false,
             layouts: Vec::new(),
             layout: 0,
+            taken: Vec::new(),
             down: Vec::new(),
             delay: None,
             repeat: None,
@@ -192,6 +202,12 @@ impl KeyboardHandler for Client {
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: &WlSurface, _: u32) {
         self.let_go();
+        // Whoever writes a password here must not write the rest of it into a window that has just opened.
+        self.taken.retain(|at| at.elapsed() < TAKES_IN);
+        if self.taken.len() < TAKES {
+            self.taken.push(Instant::now());
+            self.shell.ask_for_keyboard();
+        }
     }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, event: KeyEvent) {
