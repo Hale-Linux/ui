@@ -29,6 +29,11 @@ use std::{
 
 /// A line longer than this is no wish to show the screen, so it is not even kept.
 const SHORT: usize = 4096;
+/// Programs on the desktop can ask for the screen, which takes the keyboard away from the person. So
+/// they get it this many times in a row, …
+const SHOWS: f32 = 5.0;
+/// … and then once in so many seconds. The four keys always work.
+const SHOW_EVERY: f32 = 10.0;
 
 /// How the keeper is set up.
 pub struct Setup {
@@ -115,6 +120,8 @@ pub struct Keeper {
     screen: Option<Screen>,
     /// Somebody asked for the screen while it was closing.
     again: bool,
+    /// How often the screen may still be asked for, and since when.
+    shows: (f32, Instant),
 }
 
 impl Keeper {
@@ -132,6 +139,7 @@ impl Keeper {
             retry: (Instant::now(), Duration::from_secs(1)),
             screen: None,
             again: false,
+            shows: (SHOWS, Instant::now()),
         };
         keeper.look();
         Ok(keeper)
@@ -293,9 +301,19 @@ impl Keeper {
         if !alive {
             self.later();
         }
-        if show {
+        if show && self.may_show() {
             self.show();
         }
+    }
+
+    fn may_show(&mut self) -> bool {
+        let left = (self.shows.0 + self.shows.1.elapsed().as_secs_f32() / SHOW_EVERY).min(SHOWS);
+        let may = left >= 1.0;
+        self.shows = (if may { left - 1.0 } else { left }, Instant::now());
+        if !may {
+            eprintln!("the approval screen was asked for too often");
+        }
+        may
     }
 
     /// Opens the screen, unless it is open.

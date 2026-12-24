@@ -29,6 +29,8 @@ DeviceAllow=char-drm rw
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_TTY_CONFIG CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
 NoNewPrivileges=yes
 ProtectSystem=strict
+# Where PAM counts wrong passwords, if that is switched on.
+ReadWritePaths=-/run/faillock
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

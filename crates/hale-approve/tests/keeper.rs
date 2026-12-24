@@ -130,6 +130,18 @@ fn a_screen_that_cannot_start_is_survived() {
 }
 
 #[test]
+fn the_screen_cannot_be_forced_on_the_person_for_ever() {
+    let rig = Rig::new("often", "echo x >> $dir/runs");
+    let mut haled = rig.call();
+    for _ in 0..40 {
+        say(&mut haled, "{\"ev\":\"show\"}");
+        thread::sleep(Duration::from_millis(60));
+    }
+    let runs = rig.lines("runs").len();
+    assert!((2..=5).contains(&runs), "{runs} times");
+}
+
+#[test]
 fn it_calls_again_when_the_line_is_cut() {
     let rig = Rig::new("line", "echo x >> $dir/runs");
     let start = Instant::now();
