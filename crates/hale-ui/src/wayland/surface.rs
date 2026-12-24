@@ -37,6 +37,7 @@ pub(super) struct Canvas {
     stale: bool,
     /// The desktop has not shown the last picture yet.
     waiting: bool,
+    was_shown: bool,
 }
 
 impl Canvas {
@@ -52,6 +53,7 @@ impl Canvas {
             ready: false,
             stale: true,
             waiting: false,
+            was_shown: false,
         })
     }
 
@@ -89,11 +91,17 @@ impl Canvas {
     }
 
     pub fn can_draw(&self) -> bool {
-        !self.waiting
+        self.ready && !self.waiting
     }
 
     pub fn shown(&mut self) {
         self.waiting = false;
+        self.was_shown = true;
+    }
+
+    /// Whether the desktop ever showed a picture of it.
+    pub fn was_shown(&self) -> bool {
+        self.was_shown
     }
 
     /// Width and height in real pixels, and the scale.
@@ -126,7 +134,7 @@ impl Canvas {
 
     /// Draws what changed and hands it over, unless the desktop is still busy with the last picture.
     pub fn draw<A: App>(&mut self, engine: &mut Engine<A>, queue: &QueueHandle<super::Client>) -> io::Result<()> {
-        if self.waiting || !self.stale {
+        if !self.can_draw() || !self.stale {
             return Ok(());
         }
         let (w, _, _) = self.size();
@@ -153,5 +161,13 @@ impl Canvas {
         self.waiting = true;
         self.stale = false;
         Ok(())
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        if let Some(v) = &self.viewport {
+            v.destroy();
+        }
     }
 }

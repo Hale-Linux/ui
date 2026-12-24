@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs a test inside KWin without a screen, from an unpacked image tree, as an ordinary user.
 #
-# usage: kwin.sh -r TREE [-s WIDTHxHEIGHT] [-x SCALE] [-l LAYOUT] -o OUT -t TEST FILE...
+# usage: kwin.sh -r TREE [-s WIDTHxHEIGHT] [-x SCALE] [-m MONITORS] [-l LAYOUT] -o OUT -t TEST FILE...
 #   -t  bash script for the session. It has WAYLAND_DISPLAY and the session bus, and can call:
 #         shot NAME         saves the screen as OUT/NAME.png
 #         input WORDS...    types and moves the mouse, see crates/hale-ui/examples/fake-input.rs
@@ -12,10 +12,10 @@ set -euo pipefail
 die() { echo "kwin.sh: $*" >&2; exit 64; }
 in_root=${IN_ROOT:-/content/scripts/in-root.sh} bus=${SESSION_BUS:-/content/session-bus}
 udmabuf=${SOFT_UDMABUF:-/usr/local/lib/soft-udmabuf.so}
-tree= size=1920x1080 scale=1 layout=tr out= test=
-while getopts r:s:x:l:o:t: opt; do case $opt in
+tree= size=1920x1080 scale=1 monitors=1 layout=tr out= test=
+while getopts r:s:x:m:l:o:t: opt; do case $opt in
   r) tree=${OPTARG%/} ;; s) [[ $OPTARG =~ ^[0-9]+x[0-9]+$ ]] || die "-s WIDTHxHEIGHT"; size=$OPTARG ;;
-  x) scale=$OPTARG ;; l) layout=$OPTARG ;; o) out=$OPTARG ;; t) test=$(realpath "$OPTARG") ;; *) exit 64 ;;
+  x) scale=$OPTARG ;; m) monitors=$OPTARG ;; l) layout=$OPTARG ;; o) out=$OPTARG ;; t) test=$(realpath "$OPTARG") ;; *) exit 64 ;;
 esac; done
 shift $((OPTIND - 1))
 [[ -d $tree/usr && -n $out && -f $test ]] || { sed -n '4,10s/^# \{0,1\}//p' "$0"; exit 64; }
@@ -28,7 +28,7 @@ printf '[Layout]\nLayoutList=%s\nUse=true\n' "$layout" > "$run/home/.config/kxkb
 cat > "$run/session.sh" <<'END'
 export WAYLAND_DISPLAY=ui-0 PATH=/run-test/bin:$PATH
 [[ ! -e /run-test/udmabuf.so ]] || preload="LD_PRELOAD=/run-test/udmabuf.so"
-env $preload KWIN_DISABLE_VULKAN=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 kwin_wayland --virtual --width "$W" --height "$H" --scale "$SCALE" \
+env $preload KWIN_DISABLE_VULKAN=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 kwin_wayland --virtual --width "$W" --height "$H" --scale "$SCALE" --output-count "$MONITORS" \
   --no-lockscreen --no-global-shortcuts --socket ui-0 >/run-test/kwin.log 2>&1 &
 kwin=$!
 for _ in $(seq 120); do [[ -S $XDG_RUNTIME_DIR/ui-0 ]] && break; sleep 0.25; done
@@ -48,7 +48,7 @@ chown -R 1000:1000 "$run"
 rc=0
 timeout 200 bash "$in_root" "$tree" -b "$run:/run-test" -b "$run/passwd:/etc/passwd" -b "$run/group:/etc/group" \
   -b "$bus/usr/bin/dbus-daemon:/usr/bin/dbus-daemon" -b "$bus/usr/bin/dbus-run-session:/usr/bin/dbus-run-session" \
-  env W="${size%x*}" H="${size#*x}" SCALE="$scale" HOME=/run-test/home USER=deniz XDG_RUNTIME_DIR=/run-test/runtime LANG=tr_TR.UTF-8 \
+  env W="${size%x*}" H="${size#*x}" SCALE="$scale" MONITORS="$monitors" HOME=/run-test/home USER=deniz XDG_RUNTIME_DIR=/run-test/runtime LANG=tr_TR.UTF-8 \
   XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
   setpriv --reuid=1000 --regid=1000 --clear-groups dbus-run-session -- bash /run-test/session.sh 2>"$run/session.log" || rc=$?
 cp "$run"/pics/*.png "$out/" 2>/dev/null || true

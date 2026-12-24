@@ -5,6 +5,7 @@
 
 mod client;
 mod keymap;
+mod shell;
 mod surface;
 
 use crate::{
@@ -30,7 +31,7 @@ pub enum Surface {
         smallest: (u32, u32),
     },
     /// The whole screen, above all windows, with the keyboard to itself. What the page leaves
-    /// transparent shows the desktop.
+    /// transparent shows the desktop. When its monitor goes away it moves to another one.
     Overlay {
         /// What the desktop calls it, for its rules: `hale-auth`.
         name: String,
@@ -56,6 +57,7 @@ pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32
     // The first page needs to know how large it is.
     while !client.surface.is_ready() {
         queue.blocking_dispatch(&mut client).map_err(failed)?;
+        client.come_back(&queue.handle())?;
         if client.closed {
             return Ok(CLOSED);
         }
@@ -65,9 +67,10 @@ pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32
     let (mut rung, mut catch_up) = (false, 0.0);
     loop {
         queue.dispatch_pending(&mut client).map_err(failed)?;
+        client.come_back(&queue.handle())?;
         let time = now(start);
         client.repeat(time);
-        if client.surface.size() != size {
+        if client.surface.is_ready() && client.surface.size() != size {
             size = client.surface.size();
             engine.clear_screens();
             engine.add_screen(size.0, size.1, size.2);

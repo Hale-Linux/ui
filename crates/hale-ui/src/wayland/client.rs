@@ -1,12 +1,12 @@
 //! Our side of the conversation with the desktop: it collects what the engine has to know.
 
-use super::{Surface, failed, keymap::layouts, surface::Canvas};
+use super::{Surface, failed, keymap::layouts, shell, shell::Shell, surface::Canvas};
 use crate::{
     input::{Event, Key, Mods, Press},
     keysym::{code, typed},
 };
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, Region},
+    compositor::CompositorHandler,
     delegate_registry,
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
@@ -19,21 +19,15 @@ use smithay_client_toolkit::{
         touch::TouchHandler,
     },
     shell::{
-        WaylandSurface,
-        wlr_layer::{
-            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
-        },
-        xdg::{
-            XdgShell,
-            window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
-        },
+        wlr_layer::{LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+        xdg::window::{Window, WindowConfigure, WindowHandler},
     },
     shm::{Shm, ShmHandler},
 };
 use std::io;
 use wayland_client::{
     Connection, EventQueue, Proxy, QueueHandle,
-    globals::registry_queue_init,
+    globals::{GlobalList, registry_queue_init},
     protocol::{
         wl_keyboard::WlKeyboard, wl_output, wl_output::WlOutput, wl_pointer::WlPointer, wl_seat::WlSeat,
         wl_surface::WlSurface, wl_touch::WlTouch,
@@ -50,23 +44,18 @@ use wayland_protocols::wp::{
 
 const BTN_LEFT: u32 = 0x110;
 
-/// Marks the objects of the protocols that the client toolkit has no handler for.
-struct Ours;
+/// An overlay that the desktop took away so often without ever showing it does not come back.
+const REFUSED: u8 = 20;
 
-/// What the surface is on the desktop. Dropping it would close it.
-enum Shell {
-    /// With the size it wants, and the region that says that nothing shines through.
-    Window {
-        _window: Window,
-        size: (u32, u32),
-        solid: Option<Region>,
-    },
-    Overlay {
-        _layer: LayerSurface,
-    },
-}
+/// Marks the objects of the protocols that the client toolkit has no handler for.
+pub(super) struct Ours;
 
 pub(super) struct Client {
+    globals: GlobalList,
+    wanted: Surface,
+    /// The desktop took the overlay away, because its monitor is gone.
+    lost: bool,
+    tries: u8,
     registry: RegistryState,
     seats: SeatState,
     outputs: OutputState,
@@ -95,37 +84,8 @@ impl Client {
         let connection = Connection::connect_to_env().map_err(failed)?;
         let (globals, queue) = registry_queue_init::<Self>(&connection).map_err(failed)?;
         let q = queue.handle();
-        let compositor = CompositorState::bind(&globals, &q).map_err(failed)?;
         let shm = Shm::bind(&globals, &q).map_err(failed)?;
-        let wl = compositor.create_surface(&q);
-        let shell = match wanted {
-            Surface::Window { title, app_id, size, smallest } => {
-                let xdg = XdgShell::bind(&globals, &q).map_err(failed)?;
-                let window = xdg.create_window(wl.clone(), WindowDecorations::RequestServer, &q);
-                window.set_title(title);
-                window.set_app_id(app_id);
-                window.set_min_size(Some(*smallest));
-                window.commit();
-                Shell::Window { _window: window, size: *size, solid: Region::new(&compositor).ok() }
-            }
-            Surface::Overlay { name } => {
-                let layers = LayerShell::bind(&globals, &q).map_err(failed)?;
-                let layer = layers.create_layer_surface(&q, wl.clone(), Layer::Overlay, Some(name), None);
-                layer.set_anchor(Anchor::all());
-                layer.set_exclusive_zone(-1);
-                layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-                layer.commit();
-                Shell::Overlay { _layer: layer }
-            }
-        };
-        let viewports: Option<WpViewporter> = globals.bind(&q, 1..=1, Ours).ok();
-        let fractions: Option<WpFractionalScaleManagerV1> = globals.bind(&q, 1..=1, Ours).ok();
-        // Without the first of the two the second is of no use.
-        let viewport = fractions.and_then(|f| {
-            let v = viewports?;
-            f.get_fractional_scale(&wl, &q, Ours);
-            Some(v.get_viewport(&wl, &q, Ours))
-        });
+        let (shell, wl, viewport) = shell::open(&globals, wanted, &q)?;
         let client = Self {
             registry: RegistryState::new(&globals),
             seats: SeatState::new(&globals, &q),
@@ -146,8 +106,28 @@ impl Client {
             down: Vec::new(),
             delay: None,
             repeat: None,
+            globals,
+            wanted: wanted.clone(),
+            lost: false,
+            tries: 0,
         };
         Ok((client, queue))
+    }
+
+    /// Opens an overlay again that vanished with its monitor. Plasma takes every monitor away and brings it
+    /// back when another terminal was in front; a page with half a password on it should survive that.
+    pub fn come_back(&mut self, q: &QueueHandle<Self>) -> io::Result<()> {
+        if !std::mem::take(&mut self.lost) {
+            return Ok(());
+        }
+        self.let_go();
+        self.events.push(Event::Leave);
+        self.tries = if self.surface.was_shown() { 0 } else { self.tries + 1 };
+        self.closed = self.tries > REFUSED;
+        let (shell, wl, viewport) = shell::open(&self.globals, &self.wanted, q)?;
+        self.shell = shell;
+        self.surface = Canvas::new(wl, viewport, &self.shm)?;
+        Ok(())
     }
 
     fn key(&mut self, event: &KeyEvent, press: Press) {
@@ -353,7 +333,7 @@ impl WindowHandler for Client {
 
 impl LayerShellHandler for Client {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.closed = true;
+        self.lost = true;
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
