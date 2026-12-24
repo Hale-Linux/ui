@@ -31,8 +31,12 @@ pub(super) struct Keyboards {
     boards: Vec<Board>,
     /// Keys that were held when the keyboards were opened: they count only after they came up once.
     stale: KeySet,
+    /// The lamps that have told already whether their lock is on.
+    told: u8,
     pub physical_only: bool,
     pub grab: bool,
+    /// The number pad writes digits, whatever Num Lock says.
+    pub digits: bool,
 }
 
 /// Something a key asks of the back end itself.
@@ -77,8 +81,10 @@ impl Keyboards {
             boards: Vec::new(),
             access,
             stale: KeySet::default(),
+            told: 0,
             physical_only: false,
             grab: false,
+            digits: false,
         })
     }
 
@@ -101,6 +107,19 @@ impl Keyboards {
 
     fn lit(&self, name: &str) -> bool {
         self.state.led_name_is_active(name)
+    }
+
+    /// The locks that are on, as lamps.
+    fn locks(&self) -> u8 {
+        (if self.lit(xkb::LED_NAME_CAPS) { led::CAPS } else { 0 })
+            | (if self.lit(xkb::LED_NAME_NUM) { led::NUM } else { 0 })
+    }
+
+    /// Believes the lamps `which` of a keyboard. True when that changed something.
+    fn believe(&mut self, lamps: u8, which: u8) -> bool {
+        let (before, wanted) = (self.locks(), (self.locks() & !which) | (lamps & which));
+        self.lock(wanted & led::CAPS != 0, wanted & led::NUM != 0);
+        before != self.locks()
     }
 
     fn lock(&mut self, caps: bool, num: bool) {
@@ -137,9 +156,14 @@ impl Keyboards {
         }
         let lamps = device.lamps();
         if self.boards.is_empty() {
-            self.lock(lamps & led::CAPS != 0, lamps & led::NUM != 0);
-            out.push(Event::Caps(self.lit(xkb::LED_NAME_CAPS)));
+            self.told = 0;
+            self.lock(false, false);
         }
+        // The first keyboard may have no lamps: many mice say they are one, and so do the keys of a headset.
+        let new = device.has_lamps() & !self.told;
+        self.believe(lamps, new);
+        self.told |= new;
+        out.push(Event::Caps(self.lit(xkb::LED_NAME_CAPS)));
         self.boards.push(Board { device, down: KeySet::default(), lamps, grabbed });
         self.light();
         true
@@ -180,6 +204,7 @@ impl Keyboards {
 
     /// Reads all keyboards.
     pub fn read(&mut self, out: &mut Vec<Event>, wishes: &mut Vec<Wish>) {
+        let mut lamp = None;
         let mut i = 0;
         while i < self.boards.len() {
             let mut inputs = Vec::new();
@@ -203,6 +228,7 @@ impl Keyboards {
                             self.key(code, 0, out);
                         }
                     }
+                    Input::Lamp => lamp = Some(self.boards[i].device.path().to_owned()),
                 }
             }
             if alive {
@@ -210,6 +236,23 @@ impl Keyboards {
             } else {
                 self.close(i, out);
             }
+        }
+        if let Some(path) = lamp {
+            self.follow(&path, out);
+        }
+    }
+
+    /// Somebody else may have switched a lock and lit its lamp. What the lamp shows now counts, not each change on
+    /// the way, or our own would come back as an echo.
+    fn follow(&mut self, path: &Path, out: &mut Vec<Event>) {
+        // The kernel switches when the key goes down, xkb when it comes up again: until then they may differ.
+        if self.boards.iter().any(|b| b.down.has(key::CAPS_LOCK) || b.down.has(key::NUM_LOCK)) {
+            return;
+        }
+        let Some(b) = self.boards.iter().find(|b| b.device.path() == path) else { return };
+        if self.believe(b.device.lamps(), b.device.has_lamps()) {
+            self.light();
+            out.push(Event::Caps(self.lit(xkb::LED_NAME_CAPS)));
         }
     }
 
@@ -244,12 +287,15 @@ impl Keyboards {
         if value == 2 && !self.state.get_keymap().key_repeats(at) {
             return;
         }
-        let sym = self.state.key_get_one_sym(at);
+        let digit = self.digit(at);
+        let sym = digit.unwrap_or_else(|| self.state.key_get_one_sym(at));
         let mods = self.mods();
         let mut text = None;
         if value != 0 {
             text = match self.combine(sym) {
-                Combined::No => typed(Some(self.state.key_get_utf8(at))),
+                Combined::No => {
+                    typed(Some(digit.map_or_else(|| self.state.key_get_utf8(at), |_| xkb::keysym_to_utf8(sym))))
+                }
                 Combined::Pending => None,
                 Combined::Text(t) => typed(Some(t)),
             };
@@ -278,10 +324,22 @@ impl Keyboards {
         }
     }
 
+    /// What a key of the number pad writes with Num Lock, while it would move the caret without.
+    fn digit(&self, at: Keycode) -> Option<Keysym> {
+        let moves = Keysym::KP_Home.raw()..=Keysym::KP_Delete.raw();
+        if !self.digits || !moves.contains(&self.state.key_get_one_sym(at).raw()) {
+            return None;
+        }
+        let map = self.state.get_keymap();
+        match map.key_get_syms_by_level(at, self.state.key_get_layout(at), 1) {
+            [one] => Some(*one),
+            _ => None,
+        }
+    }
+
     fn light(&self) {
-        let lamps = if self.lit(xkb::LED_NAME_CAPS) { led::CAPS } else { 0 }
-            | if self.lit(xkb::LED_NAME_NUM) { led::NUM } else { 0 };
-        for b in self.boards.iter().filter(|b| b.device.lamps() != lamps) {
+        let lamps = self.locks();
+        for b in self.boards.iter().filter(|b| b.device.lamps() != (lamps & b.device.has_lamps())) {
             b.device.light(lamps);
         }
     }
@@ -343,4 +401,75 @@ impl Drop for Keyboards {
 
 fn keycode(number: u16) -> Keycode {
     Keycode::new(u32::from(number) + 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::Code;
+
+    const KP: [(u16, char); 11] = [
+        (71, '7'),
+        (72, '8'),
+        (73, '9'),
+        (75, '4'),
+        (76, '5'),
+        (77, '6'),
+        (79, '1'),
+        (80, '2'),
+        (81, '3'),
+        (82, '0'),
+        (83, ','),
+    ];
+
+    fn board(layout: &str) -> Keyboards {
+        Keyboards::new(Access::default(), layout, "").expect("xkb has its layouts")
+    }
+
+    fn typed_by(k: &mut Keyboards, code: u16) -> (Code, Option<String>) {
+        let mut out = Vec::new();
+        k.key(code, 1, &mut out);
+        k.key(code, 0, &mut out);
+        let Some(Event::Key(key)) = out.into_iter().next() else { panic!("a key says something") };
+        (key.code, key.text)
+    }
+
+    #[test]
+    fn the_number_pad_writes_digits_without_num_lock() {
+        for layout in ["tr", "us"] {
+            let mut k = board(layout);
+            assert_eq!(typed_by(&mut k, 79), (Code::End, None), "as everywhere else");
+            k.digits = true;
+            for num in [false, true] {
+                k.lock(false, num);
+                for (code, digit) in &KP[..10] {
+                    assert_eq!(
+                        typed_by(&mut k, *code),
+                        (Code::Char(*digit), Some(digit.to_string())),
+                        "{layout} {num}"
+                    );
+                }
+                let (_, point) = typed_by(&mut k, KP[10].0);
+                assert!(matches!(point.as_deref(), Some("," | ".")), "{layout} {num}: {point:?}");
+                // The arrows and Home beside it stay what they are.
+                assert_eq!(typed_by(&mut k, 105), (Code::Left, None));
+                assert_eq!(typed_by(&mut k, 102), (Code::Home, None));
+            }
+        }
+    }
+
+    #[test]
+    fn lamps_say_which_locks_are_on() {
+        let mut k = board("tr");
+        assert!(k.believe(led::CAPS, led::CAPS | led::NUM));
+        assert_eq!((k.locks(), typed_by(&mut k, 23).1.as_deref()), (led::CAPS, Some("I")));
+        assert!(!k.believe(0, 0), "a keyboard without lamps knows nothing");
+        assert!(!k.believe(0, led::NUM));
+        assert_eq!(k.locks(), led::CAPS);
+        assert!(k.believe(led::NUM, led::CAPS | led::NUM));
+        assert_eq!(k.locks(), led::NUM);
+        let mut out = Vec::new();
+        assert!(k.set_layout("us", "", &mut out));
+        assert_eq!(k.locks(), led::NUM, "another layout changes nothing about it");
+    }
 }

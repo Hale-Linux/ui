@@ -16,7 +16,7 @@ mod words;
 
 pub use choice::{Choice, Item, choice, choices, item};
 pub use disk::{Segment, disk_bar, segment};
-pub use field::{Field, field, password};
+pub use field::{Field, caps_lock, field, password};
 pub use horizon::{Horizon, horizon};
 pub use note::{Tone, note};
 pub use page::{Page, page};

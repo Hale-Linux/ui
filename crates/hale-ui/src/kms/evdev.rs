@@ -104,6 +104,8 @@ pub enum Input {
     Key(u16, i32),
     /// The kernel had to drop events: ask [`Device::down`] what is still held.
     Dropped,
+    /// Somebody switched a lamp, maybe this program: [`Device::lamps`] has what is lit now.
+    Lamp,
 }
 
 /// An open input device.
@@ -211,6 +213,12 @@ impl Device {
         bits::<1>(&self.fd, 0x19).map_or(0, |b| b[0])
     }
 
+    /// The lamps that it has.
+    pub fn has_lamps(&self) -> u8 {
+        // Without any lamp the kernel refuses to answer.
+        bits::<1>(&self.fd, 0x20 + LED as u8).map_or(0, |b| b[0])
+    }
+
     /// Lights the lamps.
     pub fn light(&self, lamps: u8) {
         let mut out = Vec::with_capacity(72);
@@ -240,6 +248,7 @@ impl Device {
                 match (kind, code) {
                     (KEY, code) => each(Input::Key(code, i32::from_ne_bytes([e[20], e[21], e[22], e[23]]))),
                     (SYN, SYN_DROPPED) => each(Input::Dropped),
+                    (LED, _) => each(Input::Lamp),
                     _ => {}
                 }
             }

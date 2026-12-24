@@ -305,6 +305,7 @@ impl Keeper {
                     complete |= chord.key(k.name, code, value);
                 }
                 Input::Dropped => chord.now_held(k.name, &k.device.down()),
+                Input::Lamp => {}
             });
             if read.is_err() {
                 gone.push(i);

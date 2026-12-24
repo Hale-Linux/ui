@@ -1,8 +1,8 @@
 use crate::{
-    env::Id,
+    env::{Env, Id},
     lang::{Words, t},
     make::{column, row, space, stack},
-    node::{Align, EditSpec, FILL, InputFn, Kind, Node, Value},
+    node::{Align, EditSpec, FILL, InputFn, Justify, Kind, Node, Value},
     parts::{link, press::icon, text},
     raster::Icon,
     secret::Secret,
@@ -37,7 +37,15 @@ pub fn field<M>(
     Field::new(id.into(), label.into(), Value::Plain(value.into()), InputFn::Plain(Rc::new(on_input)))
 }
 
-/// A password field. It shows dots, says when caps lock is on and which keyboard layout is in use.
+/// The sign that Caps Lock is on, and nothing while it is off. [`password`] shows it by itself; a page that
+/// draws a [`bare`](Field::bare) one puts this beside it. A refused password stays a riddle without it, so it
+/// belongs where a message about that does not push it away. [`Env::caps`] has the plain answer.
+pub fn caps_lock<M>(env: &Env) -> Option<Node<M>> {
+    let words = || text(t("Caps Lock açık", "Caps Lock is on")).size(14.0).lines(1).ink(Ink::Orange);
+    env.caps.then(|| row([icon(Icon::Caps, 18.0, 1.5, Ink::Orange), words().into()]).gap(6.0))
+}
+
+/// A password field. It shows dots, says when Caps Lock is on and which keyboard layout is in use.
 pub fn password<M>(
     id: impl Into<Id>,
     label: impl Into<Words>,
@@ -171,16 +179,18 @@ impl<M: Clone + 'static> From<Field<M>> for Node<M> {
 
             let below: Node<M> = if wrong {
                 text(f.error).size(14.0).ink(Ink::Red).into()
-            } else if hidden && focused && env.caps {
-                let words = text(t("Büyük harf kilidi açık", "Caps lock is on")).size(14.0).ink(Ink::Orange);
-                row([icon(Icon::Caps, 18.0, 1.5, Ink::Orange), words.into()]).gap(6.0)
             } else {
                 text(f.hint).size(14.0).ink(Ink::Text3).into()
             };
             let label = text(f.label).size(14.0).medium().ink(if focused { Ink::Text } else { Ink::Text2 });
+            // Above the line, because the place below it belongs to what is wrong with the password.
+            let mut head = vec![label.into()];
+            if hidden && focused {
+                head.extend(caps_lock(env));
+            }
             let bar = space().width(FILL).height(weight).back(ink).at(Align::Start, Align::End);
             column([
-                label.into(),
+                row(head).justify(Justify::Between).width(FILL),
                 stack([row(line).gap(16.0).width(FILL).pad_each(0.0, 6.0, 0.0, 9.0 + LINE_FOCUS), bar]).width(FILL),
                 below.width(FILL).min_height(21.0).pad_each(0.0, 6.0, 0.0, 0.0),
             ])

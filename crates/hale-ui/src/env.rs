@@ -71,7 +71,8 @@ pub struct Env {
     pub still: bool,
     /// Milliseconds since the screen was opened.
     pub now: f64,
-    /// Caps lock is on.
+    /// Caps Lock is on. Right from the first picture on, also when it was switched on long before.
+    /// [`caps_lock`](crate::caps_lock) says it to the person.
     pub caps: bool,
     /// The keyboard layout in short form (`TR`), empty when unknown.
     pub layout: String,

@@ -74,7 +74,7 @@ impl<A: App> Seat<A> {
         };
         let mut keyboards = Keyboards::new(access.clone(), &setup.layout, &setup.variant)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the keyboard layouts of xkb are missing"))?;
-        (keyboards.grab, keyboards.physical_only) = (setup.grab, setup.physical_only);
+        (keyboards.grab, keyboards.physical_only, keyboards.digits) = (setup.grab, setup.physical_only, setup.digits);
         let vt = match setup.terminal {
             Terminal::New => Some(Vt::take(None, setup.stay_in_front, setup.back_to)?),
             Terminal::Number(n) => Some(Vt::take(Some(n), setup.stay_in_front, setup.back_to)?),

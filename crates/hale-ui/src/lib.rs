@@ -121,8 +121,8 @@ pub mod prelude {
     pub use crate::headless::Stage;
     pub use crate::{
         Align, App, Code, Cx, Env, FILL, Face, Icon, Ink, Justify, Key, Lang, Length, Mods, Mood, Node, Options, Place,
-        Press, RingState, Secret, Sender, Tone, Words, action, choice, choices, col, column, disk_bar, field, heading,
-        horizon, item, key_cap, link, note, page, part, password, picture, progress, ring, row, rule, same, scroll,
-        segment, sheet, space, spring, stack, state_word, step, steps, t, text, toggle,
+        Press, RingState, Secret, Sender, Tone, Words, action, caps_lock, choice, choices, col, column, disk_bar,
+        field, heading, horizon, item, key_cap, link, note, page, part, password, picture, progress, ring, row, rule,
+        same, scroll, segment, sheet, space, spring, stack, state_word, step, steps, t, text, toggle,
     };
 }

@@ -67,6 +67,9 @@ pub struct Setup {
     /// Listen only to keyboards with a person's hand behind them, not to those that programs make up or may
     /// write to: see [`Doubt`].
     pub physical_only: bool,
+    /// The number pad writes digits even while Num Lock is off, for a screen on which one only writes: nobody sees
+    /// in a password that the digits are missing.
+    pub digits: bool,
     /// Leave monitors in the mode they are in, so that they do not go black in between.
     pub keep_mode: bool,
     /// End when somebody switches to another terminal, or when no monitor has worked for as long as
@@ -103,6 +106,7 @@ impl Default for Setup {
             pointer: cfg!(feature = "pointer"),
             grab: false,
             physical_only: false,
+            digits: false,
             keep_mode: false,
             end_when_left: false,
             switch_keys: true,
