@@ -47,7 +47,7 @@ exec setpriv --reuid=polkitd --regid=polkitd --clear-groups env LD_PRELOAD=/run-
 END
 chown -R 1000:1000 "$run"/{home,runtime,pics,logs}
 inside() {
-  bash "$in_root" "$tree" -b "$run/run:/run" -b "$run:/run-test" -b "$run/passwd:/etc/passwd" -b "$run/group:/etc/group" -b "$run/shadow:/etc/shadow" \
+  exec bash "$in_root" "$tree" -b "$run/run:/run" -b "$run:/run-test" -b "$run/passwd:/etc/passwd" -b "$run/group:/etc/group" -b "$run/shadow:/etc/shadow" \
     -b "$bus/usr/bin/dbus-daemon:/usr/bin/dbus-daemon" -b "$bus/usr/bin/dbus-run-session:/usr/bin/dbus-run-session" "$@"
 }
 inside bash /run-test/system.sh & system=$!
@@ -56,7 +56,7 @@ timeout 240 bash -c "$(declare -f inside); in_root='$in_root' tree='$tree' run='
   env HOME=/run-test/home USER=deniz XDG_RUNTIME_DIR=/run-test/runtime LANG=tr_TR.UTF-8 XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland \
   LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
   setpriv --reuid=1000 --regid=1000 --init-groups dbus-run-session -- bash /run-test/session.sh 2>"$run/session.log" || rc=$?
-kill $system 2>/dev/null || true
+kill -QUIT $system 2>/dev/null || true  # the only signal with which proot ends all that runs in it
 cp "$run"/pics/*.png "$out/" 2>/dev/null || true
 if grep -arq "gizli şifre" "$run"/*.log "$run"/logs; then echo "FAILED  the password is in a log"; rc=1; fi
 [[ $rc == 0 ]] && rm -rf "$run" || echo "polkit.sh: failed ($rc), the logs are in $run" >&2

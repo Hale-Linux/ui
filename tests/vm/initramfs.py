@@ -145,7 +145,8 @@ class Pack:
                 to = os.readlink(path)
                 self.files[name] = (stat.S_IFLNK | 0o777, os.fsencode(to))
                 target = to.lstrip("/") if to.startswith("/") else os.path.normpath(Path(name).parent / to)
-                self.add(str(target))
+                if to != "/dev/null":  # a unit that is switched off
+                    self.add(str(target))
             elif path.is_dir():
                 self.files[name] = (stat.S_IFDIR | 0o755, b"")
                 self.add(*(f"{name}/{child}" for child in sorted(os.listdir(path))))
