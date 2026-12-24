@@ -76,6 +76,9 @@ mod geom;
 mod input;
 pub mod lang;
 mod layout;
+// Without a window there is no design to follow.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+mod look;
 mod mail;
 mod make;
 mod node;

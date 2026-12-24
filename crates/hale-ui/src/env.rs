@@ -2,6 +2,7 @@
 
 use crate::{
     lang::{Lang, Tongue, Words},
+    look::Design,
     tokens::{Mood, Palette, RING_TURN_SECONDS},
 };
 use std::{
@@ -81,6 +82,10 @@ pub struct Env {
     /// Whether anybody can type. `false` when no keyboard is plugged in, or none that counts here.
     pub keyboard: bool,
     pub(crate) tongue: Option<Arc<Tongue>>,
+    /// The design of the person, in a window of their session and nowhere else.
+    design: Option<Box<Design>>,
+    /// What the program said about motion; the design may want less.
+    wants_still: bool,
     pub(crate) focus: Option<Id>,
     pub(crate) hover: Option<Id>,
     pub(crate) down: Option<Id>,
@@ -104,6 +109,8 @@ impl Env {
             layout: String::new(),
             keyboard: true,
             tongue: None,
+            design: None,
+            wants_still: still,
             focus: None,
             hover: None,
             down: None,
@@ -114,9 +121,33 @@ impl Env {
         }
     }
 
-    /// The colours in use.
-    pub fn palette(&self) -> &'static Palette {
-        self.mood.palette()
+    /// The colours in use: Hale's own, or in a window those of the person's design.
+    pub fn palette(&self) -> &Palette {
+        match (self.design(), self.mood) {
+            (Some(d), Mood::Night) => &d.night,
+            (Some(d), Mood::Day) => &d.day,
+            _ => self.mood.palette(),
+        }
+    }
+
+    /// The design to follow. What asks for an approval looks like Hale in a window too.
+    fn design(&self) -> Option<&Design> {
+        self.design.as_deref().filter(|_| self.mood != Mood::Approval)
+    }
+
+    pub(crate) fn follow(&mut self, design: Option<Design>) {
+        self.design = design.map(Box::new);
+        self.set_still(self.wants_still);
+    }
+
+    pub(crate) fn set_still(&mut self, still: bool) {
+        self.wants_still = still;
+        self.still = still || self.design.as_ref().is_some_and(|d| d.still());
+    }
+
+    /// The radius of the corners of something whose shorter side is `side`.
+    pub(crate) fn round(&self, radius: f32, side: f32) -> f32 {
+        self.design().map_or(radius, |d| d.round(radius, side))
     }
 
     /// The words as they are shown: in a third language when one is set and English is on screen.
@@ -173,10 +204,14 @@ impl Env {
         if self.still {
             return target;
         }
+        let ms = self.design().map_or(ms, |d| d.time(ms));
         let mut all = self.eases.borrow_mut();
         let e = all.entry(name.into()).or_insert(Ease { from, to: from, start: self.now, time: 0.0 });
         if e.to != target {
             *e = Ease { from: e.at(self.now), to: target, start: self.now, time: f64::from(ms) };
+        }
+        if ms <= 0.0 {
+            *e = Ease { from: target, to: target, start: self.now, time: 0.0 };
         }
         if !e.done(self.now) {
             self.again_in(FRAME);

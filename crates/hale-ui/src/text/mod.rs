@@ -5,6 +5,6 @@ mod glyphs;
 mod shape;
 
 pub use fonts::Face;
-pub(crate) use fonts::Fonts;
+pub(crate) use fonts::{Faces, FontFile, Fonts};
 pub(crate) use glyphs::{Glyphs, Mask, Pixels};
 pub(crate) use shape::{Shaped, Shaper, TextAlign, TextKey};

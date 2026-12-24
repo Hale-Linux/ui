@@ -25,6 +25,7 @@ wayland = ["dep:smithay-client-toolkit", "dep:wayland-client", "dep:wayland-prot
 [dependencies]
 swash = "0.2.11"
 serde = { workspace = true }
+serde_json = { workspace = true }
 rustix = { workspace = true }
 zeroize = "1.9.2"
 png = { version = "0.18.1", optional = true }
@@ -43,7 +44,6 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 drm-ffi = "0.9.1"
-serde_json = { workspace = true }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 
 [lints]

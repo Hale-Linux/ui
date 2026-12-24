@@ -138,7 +138,8 @@ impl Shaper {
         let line_height = key.line as f32;
         let (ascent, descent) = {
             let face = key.spans.first().map_or(Face::Text, |s| s.1);
-            let m = fonts.get(face as u16).metrics(&[]).scale(size);
+            let font = fonts.first(face);
+            let m = fonts.get(font).metrics(fonts.cut(font)).scale(size);
             (m.ascent, m.descent)
         };
         let first = ((line_height - ascent - descent) / 2.0 + ascent).round();
@@ -312,6 +313,7 @@ impl Shaper {
                     .language(Language::parse(key.lang.code()))
                     .direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight })
                     .size(size)
+                    .normalized_coords(fonts.cut(font))
                     .features(&[("tnum", u16::from(key.figures)), ("liga", 0), ("clig", 0)])
                     .build();
                 shaper.add_str(part);

@@ -62,6 +62,13 @@ macro_rules! inks {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct Palette { $($(#[$doc])* pub $field: Color,)* }
 
+        impl Palette {
+            /// Goes through all colours, each with the name of its field.
+            pub(crate) fn each(&mut self, mut f: impl FnMut(&'static str, &mut Color)) {
+                $(f(stringify!($field), &mut self.$field);)*
+            }
+        }
+
         /// The role a colour plays. Components name roles, the mood decides the colour.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Ink {

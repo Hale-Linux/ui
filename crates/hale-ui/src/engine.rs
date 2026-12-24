@@ -30,7 +30,7 @@ pub struct Options {
 pub(crate) struct Screen<M> {
     size: Px,
     scale: f32,
-    scene: Scene,
+    pub scene: Scene,
     pub regions: Vec<Region<M>>,
 }
 
@@ -56,7 +56,7 @@ pub struct Engine<A: App> {
     timers: Vec<(f64, A::Msg)>,
     sender: Sender<A::Msg>,
     requests: Vec<Request>,
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// What changed on every screen since the last frame.
     damage: Vec<Damage>,
     wake: f64,
@@ -311,7 +311,7 @@ impl<A: App> Engine<A> {
                 Command::Lang(lang) => self.env.lang = lang,
                 Command::Tongue(tongue) => self.env.tongue = tongue,
                 Command::Mood(mood) => self.env.mood = mood,
-                Command::Still(still) => self.env.still = still,
+                Command::Still(still) => self.env.set_still(still),
                 Command::Top(id) => {
                     self.ui.scrolls.remove(&id);
                     self.ui.lists.remove(&id);

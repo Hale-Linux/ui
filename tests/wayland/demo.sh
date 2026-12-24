@@ -31,5 +31,24 @@ wait $overlay; ok "every key arrived" test $? = 0
 ok "the window is still there" kill -0 $window
 input move 640 400 click wait 200 tap 62 wait 600         # F4: the other language
 shot window-3-english
-kill $window
+
+# The design of the person: the window follows it while it is open, the overlay never does.
+look=$HOME/.config/hale/look.json
+mkdir -p "${look%/*}"
+printf '%s' '{"moods":{"night":{"sky":"#242138","base":"#28243D","sheet":"#2C2843","panel":"#312C4A","text":"#E6E1F7",
+  "accent":"#CBA6F7","accentText":"#CBA6F7","ring":"#F5C2E7","action":"#E6E1F7"}},"radius":14,"scale":1.2}' > "$look.new"
+mv "$look.new" "$look"; sleep 1
+shot window-4-design
+echo '{ broken' > "$look"; sleep 1
+shot window-5-broken
+kill $window; sleep 1
+for name in design hale; do                               # the same overlay with a design and without one
+  [[ $name == hale ]] && rm "$look" || echo '{"radius":20,"scale":2,"moods":{"night":{"accent":"#FF00FF"}}}' > "$look"
+  hale-ui-demo overlay --lang tr & overlay=$!
+  sleep 4
+  shot overlay-3-$name
+  input tap 1 wait 1000
+  ok "the overlay is gone" gone $overlay
+done
+ok "an overlay always looks like Hale" cmp /run-test/pics/overlay-3-design.png /run-test/pics/overlay-3-hale.png
 [[ $bad == 0 ]]

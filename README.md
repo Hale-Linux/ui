@@ -72,6 +72,25 @@ that one fails as well, the first terminal offers a login in text. `greetd.servi
 `plasmalogin.service.d/hale.conf` say so; both programs have to be in the image, and greetd is the one that
 `display-manager.service` points to. The next start of the computer begins with Hale's screen again.
 
+## Windows in the design of a person
+
+A window made with `wayland::run` and `Surface::Window` follows `~/.config/hale/look.json`, which `hale-design`
+writes, and changes with it while it is open. The program does nothing for that. The kernel tells when the file
+changes (inotify), nobody asks for it again and again.
+
+* The colours of night and day, the radius of corners and the times of motion are taken over; all times 0 means
+  that nothing moves. `scale` enlarges the whole page, as far as the smallest size of the window still fits.
+* The families in `fonts` stand in for the fonts of Hale, once `fc-list` of fontconfig has found them. What a
+  font lacks comes from the one it replaces.
+* A file that is missing or broken means Hale's own design, and a single value that makes no sense the one of
+  the tokens. Numbers are brought into their limits. Colours are moved until words have a contrast of 4.5.
+* `Env::palette` has the colours in use. `Mood::palette` and `tokens` always are Hale's own.
+* `Stage::follow` gives a test the text of a `look.json`.
+
+The approval screen, the login screen, the installer and the password window never read the file, and the
+colours of an approval never change: programs of the person can write that file, and what asks for a decision
+or a password must not look the way they want.
+
 ## The password window
 
 `hale-auth.service` runs in every session and answers polkit, in place of KDE's agent, which is skipped as

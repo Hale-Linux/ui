@@ -75,3 +75,28 @@ fn nothing_is_drawn_while_nothing_happens() {
         assert_eq!(stage.drawn, 0);
     }
 }
+
+#[test]
+fn a_window_follows_the_design_of_a_person() {
+    let look = r##"{"version":1,"moods":{"night":{"sky":"#242138","base":"#28243D","sheet":"#2C2843","panel":"#312C4A",
+        "raised":"#3A3456","hover":"#443D64","text":"#E6E1F7","text2":"#C9C2E6","text3":"#ABA3CF","bronze":"#CBA6F7",
+        "accent":"#CBA6F7","accentText":"#CBA6F7","onAccent":"#242138","selection":"#CBA6F742","ring":"#F5C2E7",
+        "red":"#F2A0B5","green":"#A6E3B8","orange":"#F9D2A0","action":"#E6E1F7","onAction":"#242138"}},
+        "scale":1.25,"radius":14}"##;
+    let out = std::env::var("HALE_UI_OUT").ok();
+    let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/pictures");
+    let mut wrong = Vec::new();
+    for page in 0..PAGES {
+        let mut stage = Stage::new(Gallery::new(page, false), 1366, 768, 1.0, Options::default());
+        stage.follow(look, (800, 600));
+        stage.advance(700.0);
+        assert!(stage.is_consistent());
+        if let Some(dir) = &out {
+            stage.save(format!("{dir}/gallery/{}-design.png", page + 1)).unwrap();
+        }
+        if page == 0 {
+            wrong.extend(stage.compare(format!("{kept}/{}-design.png", page + 1)).err());
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

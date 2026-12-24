@@ -4,6 +4,7 @@
 //! decides about the size and the scale, fractions included; the picture is drawn in real pixels.
 
 mod client;
+mod dress;
 mod keymap;
 mod shell;
 mod surface;
@@ -11,8 +12,10 @@ mod surface;
 use crate::{
     app::App,
     engine::{Engine, Options},
+    input::Event,
 };
 use client::Client;
+use dress::Dress;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{io, time::Instant};
 
@@ -49,7 +52,8 @@ fn failed(e: impl std::error::Error + Send + Sync + 'static) -> io::Error {
     io::Error::other(e)
 }
 
-/// Shows a program on the desktop until it quits, and returns its exit code.
+/// Shows a program on the desktop until it quits, and returns its exit code. A window follows the design in
+/// `~/.config/hale/look.json`, also when it changes; an overlay always looks like Hale.
 pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32> {
     let (mut client, mut queue) = Client::connect(&surface)?;
     let start = Instant::now();
@@ -63,6 +67,8 @@ pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32
         }
     }
     let mut engine = Engine::new(app, options);
+    let mut dress = Dress::of(&surface);
+    dress.put_on(&mut engine);
     let mut size = (0, 0, 0.0f32);
     let (mut rung, mut catch_up) = (false, 0.0);
     loop {
@@ -70,13 +76,21 @@ pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32
         client.come_back(&queue.handle())?;
         let time = now(start);
         client.repeat(time);
-        if client.surface.is_ready() && client.surface.size() != size {
-            size = client.surface.size();
+        let (width, height, scale) = client.surface.size();
+        let zoom = dress.zoom((width as f32 / scale, height as f32 / scale));
+        if client.surface.is_ready() && (width, height, scale * zoom) != size {
+            size = (width, height, scale * zoom);
             engine.clear_screens();
             engine.add_screen(size.0, size.1, size.2);
         }
         for event in std::mem::take(&mut client.events) {
-            engine.input(time, event);
+            engine.input(
+                time,
+                match event {
+                    Event::Move { screen, x, y } => Event::Move { screen, x: x / zoom, y: y / zoom },
+                    other => other,
+                },
+            );
         }
         if client.surface.can_draw() || rung || time >= catch_up {
             catch_up = time + HIDDEN;
@@ -103,10 +117,17 @@ pub fn run<A: App>(app: A, options: Options, surface: Surface) -> io::Result<i32
         let limit = Timespec { tv_sec: (limit / 1000.0) as i64, tv_nsec: ((limit % 1000.0) * 1e6) as i64 + 1 };
         let desktop = reading.connection_fd();
         let bell = engine.bell();
-        let mut fds = [PollFd::new(&desktop, PollFlags::IN), PollFd::from_borrowed_fd(bell, PollFlags::IN)];
+        let listen = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
+        let mut fds = vec![PollFd::new(&desktop, PollFlags::IN), listen(bell)];
+        fds.extend(dress.ears().into_iter().map(listen));
         let _ = poll(&mut fds, Some(&limit));
-        rung = !fds[1].revents().is_empty();
-        if fds[0].revents().is_empty() {
+        let [read, others @ ..] = &fds[..] else { unreachable!() };
+        rung = !others[0].revents().is_empty();
+        let (read, other) = (!read.revents().is_empty(), others[1..].iter().any(|f| !f.revents().is_empty()));
+        if other {
+            dress.look_again(&mut engine);
+        }
+        if !read {
             drop(reading);
             continue;
         }

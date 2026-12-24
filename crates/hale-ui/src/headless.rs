@@ -8,6 +8,7 @@ use crate::{
     env::Id,
     geom::Px,
     input::{Code, Event, Key, Mods, Press},
+    look::Design,
 };
 use std::{
     fs::File,
@@ -21,6 +22,7 @@ pub struct Stage<A: App> {
     pixels: Vec<u32>,
     width: i32,
     height: i32,
+    scale: f32,
     now: f64,
     /// Pixels drawn by the last frame.
     pub drawn: i64,
@@ -33,7 +35,7 @@ impl<A: App> Stage<A> {
         let mut engine = Engine::new(app, options);
         engine.add_screen(width, height, scale);
         let pixels = vec![0; (width * height) as usize];
-        let mut stage = Self { engine, pixels, width, height, now: 0.0, drawn: 0 };
+        let mut stage = Self { engine, pixels, width, height, scale, now: 0.0, drawn: 0 };
         stage.settle();
         stage
     }
@@ -46,6 +48,18 @@ impl<A: App> Stage<A> {
     /// The engine, for everything the stage has no shortcut for.
     pub fn engine(&mut self) -> &mut Engine<A> {
         &mut self.engine
+    }
+
+    /// Shows the window in the design of a person: `look` is the text of a `look.json`, `smallest` the
+    /// size that the window cannot fall below. A text that is none means Hale's own design. Fonts are not
+    /// taken over, so that a picture looks the same on every computer.
+    pub fn follow(&mut self, look: &str, smallest: (u32, u32)) {
+        let design = Design::read(look);
+        let room = (self.width as f32 / self.scale, self.height as f32 / self.scale);
+        let zoom = design.as_ref().map_or(1.0, |d| d.zoom(room, (smallest.0 as f32, smallest.1 as f32)));
+        self.engine.resize(0, self.width, self.height, self.scale * zoom);
+        self.engine.follow(design);
+        self.settle();
     }
 
     /// The exit code, once the program asked to end.

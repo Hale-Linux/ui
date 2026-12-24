@@ -5,7 +5,7 @@ use crate::{
     geom::{Damage, Px},
     picture::Picture,
     raster::{Corners, Icons, RingShape, Strip},
-    text::{Fonts, Glyphs, Mask, Shaped, Shaper},
+    text::{Faces, Fonts, Glyphs, Mask, Shaped, Shaper},
     tokens::{Color, Palette},
 };
 use std::{collections::HashMap, hash::Hash, hash::Hasher, rc::Rc};
@@ -133,6 +133,13 @@ impl Studio {
             layers: Vec::new(),
             rows: Vec::new(),
         }
+    }
+
+    /// Uses other fonts from the next page on. Nothing that was set before fits any more.
+    pub fn set_faces(&mut self, faces: &Faces) {
+        self.fonts = Fonts::with(faces);
+        self.shaper = Shaper::new();
+        self.glyphs = Glyphs::new();
     }
 }
 

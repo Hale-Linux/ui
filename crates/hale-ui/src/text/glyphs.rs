@@ -53,7 +53,8 @@ impl Glyphs {
             self.kept.clear();
             self.bytes = 0;
         }
-        let mut scaler = self.context.builder(fonts.get(font)).size(size).hint(false).build();
+        let mut scaler =
+            self.context.builder(fonts.get(font)).size(size).hint(false).normalized_coords(fonts.cut(font)).build();
         let image = Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
             .format(Format::Alpha)
             .offset(Vector::new(f32::from(sub) / STEPS, 0.0))

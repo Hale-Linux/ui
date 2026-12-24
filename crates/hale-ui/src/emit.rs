@@ -105,7 +105,8 @@ impl<'a, M: Clone + 'static> Emitter<'a, M> {
         }
         let rect = Rect::new(x + style.shift.0, y + style.shift.1, laid.w, laid.h);
         let area = rect.px(scale);
-        let (radius, corners) = (style.radius * scale, style.corners);
+        let radius = self.env.round(style.radius, laid.w.min(laid.h)) * scale;
+        let corners = style.corners;
         let palette = self.env.palette();
         let layer = style.opacity < 1.0 || style.clip && style.radius > 0.0;
         if layer {
