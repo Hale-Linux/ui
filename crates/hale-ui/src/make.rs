@@ -4,6 +4,7 @@ use crate::{
     env::Id,
     node::{Align, Justify, Kind, Length, Look, Node},
     picture::Picture,
+    tokens::Color,
 };
 use std::rc::Rc;
 
@@ -91,6 +92,11 @@ pub fn spring<M>() -> Node<M> {
 /// A picture; its size is its pixels divided by the scale.
 pub fn picture<M>(picture: &Rc<Picture>) -> Node<M> {
     Node::new(Kind::Picture(picture.clone()))
+}
+
+/// A strip whose colour changes from left (0) to right (1), for a line that fades out. Give it a size.
+pub fn fade<M>(stops: Vec<(f32, Color)>) -> Node<M> {
+    Node::new(Kind::Gradient(stops))
 }
 
 /// A part of the page that scrolls when it is higher than its place.

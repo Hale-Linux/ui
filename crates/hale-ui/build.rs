@@ -116,6 +116,16 @@ fn main() {
         constant(doc, &format!("MOTION_{}", snake(key).to_uppercase()), &json["motion"][key]);
     }
 
+    for (key, doc) in [
+        ("haze", "The night sky itself."),
+        ("warmEdge", "The inner edge of the ring in the night sky."),
+        ("crest", "The bright line of that ring."),
+        ("coolGlow", "The light around it."),
+    ] {
+        let value = color(&json["sky"]["night"][key], &format!("sky.night.{key}"));
+        writeln!(out, "/// {doc}\npub const SKY_{}: Color = {value};", snake(key).to_uppercase()).unwrap();
+    }
+
     let dir = env::var("OUT_DIR").unwrap();
     fs::write(Path::new(&dir).join("tokens.rs"), out).unwrap();
 }
