@@ -118,7 +118,7 @@ impl Keyboards {
         if !device.is_keyboard() {
             return false;
         }
-        if let Some(why) = device.doubt().filter(|_| self.physical_only) {
+        if let Some(why) = self.physical_only.then(|| device.doubt()).flatten() {
             eprintln!("keyboard: {} does not count: {why}", path.display());
             return false;
         }
