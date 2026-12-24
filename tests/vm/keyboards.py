@@ -23,10 +23,13 @@ def leave(t):
     t.closed(60)
 
 
-def restart(t):
+def restart(t, watches=True):
     old = t.keeper()
-    t.vm.run("systemctl restart hale-approve", 40)
-    t.watches(old)
+    t.vm.run("systemctl restart hale-approve")
+    if watches:
+        return t.watches(old)
+    t.until("the service runs again", lambda: t.keeper() not in ("0", old))
+    time.sleep(2)
 
 
 def made_up(t, request):
@@ -83,7 +86,7 @@ def writable(t, request):
 
     # logind takes the right away while another terminal is in front, but what a program has open stays open.
     vm.run(f"setfacl -b {node}; mkdir -p /run/udev/data; cp {about} /run/before || : > /run/before; echo Q:uaccess >> {about}", check=False)
-    restart(t)
+    restart(t, watches=False)
     vm.press(*CHORD)
     time.sleep(3)
     t.check("nor does one that logind lends", closed(t))
