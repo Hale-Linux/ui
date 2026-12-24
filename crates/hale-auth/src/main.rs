@@ -189,7 +189,9 @@ fn follow(sender: Sender<Msg>) {
 /// For sudo and ssh: the answer goes to our output, and an exit code other than 0 means no.
 fn answer(prompt: &str) -> io::Result<ExitCode> {
     if io::stdout().is_terminal() {
-        return Err(io::Error::other("the answer would be readable on this terminal; sudo -A and ssh start this program"));
+        return Err(io::Error::other(
+            "the answer would be readable on this terminal; sudo -A and ssh start this program",
+        ));
     }
     let wish = Wish::from_ssh(std::env::var("SSH_ASKPASS_PROMPT").ok().as_deref());
     let asker = rustix::process::getppid().and_then(|p| Places::default().find(p.as_raw_nonzero().get() as u32));

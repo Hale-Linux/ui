@@ -98,10 +98,10 @@ impl World {
 
     /// polkit asks; returns the number of the call.
     fn begin(&mut self, from: &str, action: &str, cookie: &str) -> u32 {
-        let details = Value::Array("{ss}".into(), vec![Value::Entry(Box::new((
-            Value::str("polkit.subject-pid"),
-            Value::str("4242"),
-        )))]);
+        let details = Value::Array(
+            "{ss}".into(),
+            vec![Value::Entry(Box::new((Value::str("polkit.subject-pid"), Value::str("4242"))))],
+        );
         let who = Value::Struct(vec![Value::str("unix-user"), Value::dictionary([("uid", Value::U32(1000))])]);
         let body = vec![
             Value::str(action),

@@ -14,7 +14,8 @@ pub fn detect() -> Mood {
     let mut folders = vec![config.to_owned(), config.join("kdedefaults")];
     folders.extend(set("XDG_CONFIG_DIRS").unwrap_or_default().split(':').map(PathBuf::from));
     folders.extend(["/etc/hale/xdg", "/usr/share/hale/xdg", "/etc/xdg"].map(PathBuf::from));
-    let files = folders.iter().filter(|f| f.is_absolute()).filter_map(|f| fs::read_to_string(f.join("kdeglobals")).ok());
+    let files =
+        folders.iter().filter(|f| f.is_absolute()).filter_map(|f| fs::read_to_string(f.join("kdeglobals")).ok());
     files.into_iter().find_map(|f| background(&f)).map_or(Mood::Night, of)
 }
 

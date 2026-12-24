@@ -314,10 +314,7 @@ impl<'a> Reader<'a> {
                 if one >= inside.len() {
                     return Err(bad("an entry without a value"));
                 }
-                Value::Entry(Box::new((
-                    self.value(&inside[..one], depth + 1)?,
-                    self.value(&inside[one..], depth + 1)?,
-                )))
+                Value::Entry(Box::new((self.value(&inside[..one], depth + 1)?, self.value(&inside[one..], depth + 1)?)))
             }
             b'v' => {
                 let n = self.byte()?.into();
@@ -371,11 +368,18 @@ mod tests {
         round(Value::Bool(true));
         round(Value::str("Işık"));
         round(Value::Array("s".into(), vec![]));
-        round(Value::Array("(sa{sv})".into(), vec![
-            Value::Struct(vec![Value::str("unix-user"), Value::dictionary([("uid", Value::U32(1000))])]),
-            Value::Struct(vec![Value::str("unix-group"), Value::dictionary([("gid", Value::U32(10))])]),
+        round(Value::Array(
+            "(sa{sv})".into(),
+            vec![
+                Value::Struct(vec![Value::str("unix-user"), Value::dictionary([("uid", Value::U32(1000))])]),
+                Value::Struct(vec![Value::str("unix-group"), Value::dictionary([("gid", Value::U32(10))])]),
+            ],
+        ));
+        round(Value::Struct(vec![
+            Value::Byte(1),
+            Value::U64(u64::MAX),
+            Value::Variant(Box::new(Value::Path("/a".into()))),
         ]));
-        round(Value::Struct(vec![Value::Byte(1), Value::U64(u64::MAX), Value::Variant(Box::new(Value::Path("/a".into())))]));
     }
 
     #[test]

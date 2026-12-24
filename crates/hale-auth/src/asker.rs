@@ -165,7 +165,8 @@ mod tests {
     #[test]
     fn a_program_from_the_menu_has_its_name_there() {
         let (places, root) = world("menu");
-        let file = "[Desktop Entry]\nExec=plasma-discover %F\nName=Discover\nName[tr]=Keşfet\n[Desktop Action x]\nName=No";
+        let file =
+            "[Desktop Entry]\nExec=plasma-discover %F\nName=Discover\nName[tr]=Keşfet\n[Desktop Action x]\nName=No";
         fs::write(root.join("apps/org.kde.discover.desktop"), file).unwrap();
         process(&root, 7, "plasma-discover", &["/usr/bin/plasma-discover"], "app-org.kde.discover-2154.scope");
         let asker = places.find(7).unwrap();

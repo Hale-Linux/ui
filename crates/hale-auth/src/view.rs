@@ -111,7 +111,8 @@ fn foot(w: &Window, env: &Env, wide: f32) -> Node<Msg> {
     // The ring's line: it begins under the ring and gets quiet to the right.
     let ground = fade(vec![(0.0, color.fade(0.9)), (0.3, color.fade(0.5)), (1.0, color.fade(0.16))]);
     let ground = ground.width(FILL).height(2.0).at(Align::Start, Align::End);
-    let ring = stack([ring(state).size(RING).stroke(3.0).into()]).pad_each((LEFT - 24.0 - RING).max(0.0), 0.0, 0.0, 0.0);
+    let ring =
+        stack([ring(state).size(RING).stroke(3.0).into()]).pad_each((LEFT - 24.0 - RING).max(0.0), 0.0, 0.0, 0.0);
     let ring = ring.at(Align::Start, Align::End);
     let field = answer(w, env, on, weight).width(wide - LEFT - RIGHT).at(Align::Start, Align::End);
     let line = stack([
@@ -120,7 +121,8 @@ fn foot(w: &Window, env: &Env, wide: f32) -> Node<Msg> {
         stack([field]).fill().pad_each(LEFT, 0.0, 0.0, 0.0),
     ]);
     let words = words.pad_each(LEFT, 0.0, RIGHT, 0.0);
-    col![space().height(28.0), words, space().height(16.0), line.width(FILL).height(FOOT - 28.0 - 32.0 - 16.0)].width(FILL)
+    col![space().height(28.0), words, space().height(16.0), line.width(FILL).height(FOOT - 28.0 - 32.0 - 16.0)]
+        .width(FILL)
 }
 
 /// At the left above the line: why a password, or what the person should know right now.

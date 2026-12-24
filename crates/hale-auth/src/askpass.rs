@@ -63,7 +63,9 @@ fn page(prompt: &str, wish: Wish, asker: Option<&Asker>) -> (Page, Question, boo
         note = None;
         why = t("Bunun için parolan gerekiyor", "This needs your password");
         fact(t("Komut", "Command"), command);
-    } else if let Some(key) = between(&text, "passphrase for key '", "'").or_else(|| between(&text, "passphrase for ", ":")) {
+    } else if let Some(key) =
+        between(&text, "passphrase for key '", "'").or_else(|| between(&text, "passphrase for ", ":"))
+    {
         what = t("Bir SSH anahtarı açılacak", "An SSH key will be unlocked");
         note = None;
         why = t("Anahtarın kendi parolası gerekiyor", "This needs the password of the key");
@@ -83,14 +85,24 @@ fn page(prompt: &str, wish: Wish, asker: Option<&Asker>) -> (Page, Question, boo
         ));
         why = t("Emin değilsen vazgeç", "Cancel if you are not sure");
         fact(t("Bilgisayar", "Computer"), host);
-        fact(t("Parmak izi", "Fingerprint"), between(&text, "fingerprint is ", " ").unwrap_or_default().trim_end_matches('.'));
+        fact(
+            t("Parmak izi", "Fingerprint"),
+            between(&text, "fingerprint is ", " ").unwrap_or_default().trim_end_matches('.'),
+        );
         // ssh reads a word here, also through this window.
-        asks = Question { words: t("yes yaz ya da parmak izini yapıştır", "Write yes, or paste the fingerprint"), password: false };
+        asks = Question {
+            words: t("yes yaz ya da parmak izini yapıştır", "Write yes, or paste the fingerprint"),
+            password: false,
+        };
         visible = true;
     } else {
         what = if text.is_empty() { t("Bir parola isteniyor", "A password is asked for") } else { same(text.clone()) };
         note = None;
-        why = if asks.password { t("Parolayı yaz", "Write the password") } else { t("Yanıtını yaz", "Write your answer") };
+        why = if asks.password {
+            t("Parolayı yaz", "Write the password")
+        } else {
+            t("Yanıtını yaz", "Write your answer")
+        };
         if !asks.password {
             asks.words = t("Yanıtın", "Your answer");
         }
@@ -172,11 +184,13 @@ mod tests {
         assert_eq!((key.facts[0].value.as_str(), visible), ("/home/deniz/.ssh/id_ed25519", false));
         let (host, asks, _) = ask("deniz@example.org's password: ");
         assert_eq!((host.facts[0].value.as_str(), asks.password), ("deniz@example.org", false));
-        let (new, _, visible) = ask(
-            "The authenticity of host 'depo (10.0.0.7)' can't be established.\nED25519 key fingerprint is \
-             SHA256:abc.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+        let (new, _, visible) =
+            ask("The authenticity of host 'depo (10.0.0.7)' can't be established.\nED25519 key fingerprint is \
+             SHA256:abc.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ");
+        assert_eq!(
+            (new.facts[0].value.as_str(), new.facts[1].value.as_str(), visible),
+            ("depo (10.0.0.7)", "SHA256:abc", true)
         );
-        assert_eq!((new.facts[0].value.as_str(), new.facts[1].value.as_str(), visible), ("depo (10.0.0.7)", "SHA256:abc", true));
         let (other, ..) = ask("What is the answer?");
         assert_eq!(other.what.get(Lang::Tr), "What is the answer?");
     }

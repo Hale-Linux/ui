@@ -244,7 +244,10 @@ fn all_of_them_for_looking() {
     for lang in [Lang::Tr, Lang::En] {
         for size in [(1024, 768, 1.0), (1920, 1080, 1.0), (3840, 2160, 2.0)] {
             for (name, make) in STATES {
-                make(lang, night, size).stage.save(out().unwrap().join(format!("{name}-{}-{}.png", size.0, lang.code()))).unwrap();
+                make(lang, night, size)
+                    .stage
+                    .save(out().unwrap().join(format!("{name}-{}-{}.png", size.0, lang.code())))
+                    .unwrap();
             }
         }
     }

@@ -286,7 +286,8 @@ impl Agent {
                 Ok(n) => w.said.extend_from_slice(&part[..n]),
             }
         }
-        let word = w.said.iter().position(|b| *b == b'\n').map(|end| String::from_utf8_lossy(&w.said[..end]).into_owned());
+        let word =
+            w.said.iter().position(|b| *b == b'\n').map(|end| String::from_utf8_lossy(&w.said[..end]).into_owned());
         if gone || word.is_some() {
             self.answer(Outcome::from_word(word.as_deref().unwrap_or_default()))?;
         }

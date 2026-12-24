@@ -61,14 +61,7 @@ impl Prompt {
         Self::with(lang, size, order, vec![person("deniz", "Deniz Kaya", true)], None, false)
     }
 
-    pub fn with(
-        lang: Lang,
-        size: Size,
-        order: Order,
-        people: Vec<Person>,
-        asker: Option<Asker>,
-        helper: bool,
-    ) -> Self {
+    pub fn with(lang: Lang, size: Size, order: Order, people: Vec<Person>, asker: Option<Asker>, helper: bool) -> Self {
         Self::colored(lang, Mood::Night, size, order, people, asker, helper)
     }
 
