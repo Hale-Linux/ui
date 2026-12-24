@@ -61,7 +61,8 @@ def monitors(t, request, rounds=20, blind=4):
     vm = t.vm
     print("        " + vm.run("head -3 /sys/kernel/debug/dri/0/clients", check=False).replace("\n", "\n        "), flush=True)
     vm.run(f"chmod 666 {CARD}")
-    t.offer(request("dark", "hold", "Ekran karanlık kalmaz"))
+    # All these rounds take longer than a request usually lives when the machine is slow.
+    t.offer(request("dark", "hold", "Ekran karanlık kalmaz", minutes=60))
     seen = ended = back = 0
     for i in range(rounds):
         if i == rounds - blind:

@@ -154,6 +154,7 @@ def play(t, parts):
         started = time.time()
         part(t, request)
         print(f"        {part.__name__}: {time.time() - started:.0f} s", flush=True)
+    t.offer()  # one that a part has left would keep the screen open until it expires
     for _ in range(5):
         vm.press(*CHORD)
         t.opened(to_read=False)
