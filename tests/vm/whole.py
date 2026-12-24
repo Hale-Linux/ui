@@ -22,7 +22,7 @@ TURKISH, PASSWORD, WRONG = "gizli4711", "parola4711", "bozuk99"
 TARGET = """[Unit]
 Requires=basic.target
 After=basic.target
-Wants=systemd-logind.service shell.service greetd.service
+Wants=systemd-logind.service systemd-user-sessions.service shell.service greetd.service
 AllowIsolate=yes
 """
 PLASMA = """#!/usr/bin/bash
