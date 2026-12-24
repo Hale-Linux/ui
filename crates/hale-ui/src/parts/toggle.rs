@@ -3,7 +3,7 @@ use crate::{
     lang::{Words, t},
     make::{column, row, space, stack},
     node::{Align, FILL, Node},
-    parts::{ring, text},
+    parts::{REACH, ROUNDED, ring, text},
     raster::RingState,
     tokens::{Ink, LINE_FOCUS, LINE_REST, MOTION_QUICK},
 };
@@ -15,18 +15,25 @@ pub struct Toggle<M> {
     detail: Words,
     on: bool,
     msg: Option<M>,
+    flush: bool,
 }
 
 /// A switch: a small ring that rests at the left end of its line when off and at the right end when on.
 /// The word next to it says the same.
 pub fn toggle<M>(id: impl Into<Id>, label: impl Into<Words>, on: bool, msg: M) -> Toggle<M> {
-    Toggle { id: id.into(), label: label.into(), detail: Words::default(), on, msg: Some(msg) }
+    Toggle { id: id.into(), label: label.into(), detail: Words::default(), on, msg: Some(msg), flush: false }
 }
 
 impl<M> Toggle<M> {
     /// A quiet second line.
     pub fn detail(mut self, words: impl Into<Words>) -> Self {
         self.detail = words.into();
+        self
+    }
+
+    /// For windows: its ground is round and reaches [`REACH`] beyond the words.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
@@ -41,7 +48,7 @@ impl<M> Toggle<M> {
 
 impl<M: Clone + 'static> From<Toggle<M>> for Node<M> {
     fn from(s: Toggle<M>) -> Self {
-        let Toggle { id, label, detail, on, msg } = s;
+        let Toggle { id, label, detail, on, msg, flush } = s;
         let off = msg.is_none();
         crate::pressable(id, msg, move |look| {
             let at = look.env.ease(id.child(1), f32::from(u8::from(on)), f32::from(u8::from(on)), MOTION_QUICK);
@@ -80,7 +87,8 @@ impl<M: Clone + 'static> From<Toggle<M>> for Node<M> {
             row([column(words).gap(2.0).width(FILL), word.into(), mark])
                 .gap(16.0)
                 .width(FILL)
-                .pad_xy(20.0, 14.0)
+                .pad_xy(if flush { REACH } else { 20.0 }, 14.0)
+                .radius(if flush { ROUNDED } else { 0.0 })
                 .back(back)
         })
         .width(FILL)

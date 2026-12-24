@@ -3,7 +3,7 @@ use crate::{
     lang::Words,
     make::{column, row, space, stack},
     node::{Align, FILL, Kind, Node},
-    parts::text,
+    parts::{ROUNDED, text},
     raster::Icon,
     text::Face,
     tokens::{Ink, LINE_FOCUS, LINE_REST, RADIUS},
@@ -28,12 +28,13 @@ pub struct Link<M> {
     on: Option<M>,
     size: f32,
     icon: Option<Icon>,
+    framed: bool,
 }
 
-/// Coloured text that does something. It never has a box around it.
+/// Coloured text that does something. It has no box around it unless it is [`framed`](Link::framed).
 pub fn link<M>(words: impl Into<Words>, on: M) -> Link<M> {
     let words = words.into();
-    Link { id: Id::new(&format!("link {}", words.tr)), words, on: Some(on), size: 16.0, icon: None }
+    Link { id: Id::new(&format!("link {}", words.tr)), words, on: Some(on), size: 16.0, icon: None, framed: false }
 }
 
 impl<M> Link<M> {
@@ -55,6 +56,13 @@ impl<M> Link<M> {
         self
     }
 
+    /// A quiet button with a frame, for windows: it stands beside the filled one that is
+    /// [`whole`](Action::whole). Below a size of 16 it is a small one.
+    pub fn framed(mut self) -> Self {
+        self.framed = true;
+        self
+    }
+
     /// Switches it off when `false`; it stays readable but quiet.
     pub fn enabled(mut self, enabled: bool) -> Self {
         if !enabled {
@@ -66,8 +74,11 @@ impl<M> Link<M> {
 
 impl<M: 'static> From<Link<M>> for Node<M> {
     fn from(l: Link<M>) -> Self {
-        let Link { id, words, on, size, icon: sign } = l;
+        let Link { id, words, on, size, icon: sign, framed } = l;
         let off = on.is_none();
+        if framed {
+            return crate::pressable(id, on, move |look| frame(look, words, size, sign, off));
+        }
         crate::pressable(id, on, move |look| {
             let ink = if off {
                 Ink::Text3
@@ -90,6 +101,31 @@ impl<M: 'static> From<Link<M>> for Node<M> {
     }
 }
 
+/// How high buttons are in a window.
+const HIGH: f32 = 40.0;
+
+fn frame<M>(look: &crate::Look<'_>, words: Words, size: f32, sign: Option<Icon>, off: bool) -> Node<M> {
+    let ink = if off { Ink::Text3 } else { Ink::Text };
+    let mut parts = Vec::new();
+    if let Some(i) = sign {
+        parts.push(icon(i, size + 4.0, 1.5, ink));
+    }
+    parts.push(text(words).size(size).medium().lines(1).ink(ink).into());
+    let (high, side) = if size < 16.0 { (32.0, 12.0) } else { (HIGH, 18.0) };
+    let (edge, weight) = match (look.focused, off) {
+        (true, _) => (Ink::Accent, 2.0),
+        (_, true) => (Ink::Hairline, 1.0),
+        _ => (Ink::Border, 1.0),
+    };
+    let back = match (off, look.pressed, look.hovered) {
+        (true, ..) => Ink::Raw(crate::Color::CLEAR),
+        (_, true, _) => Ink::Selection,
+        (_, _, true) => Ink::Hairline,
+        _ => Ink::Raw(crate::Color::CLEAR),
+    };
+    row(parts).gap(8.0).height(high).pad_xy(side, 0.0).back(back).edge(edge, [weight; 4]).radius(ROUNDED)
+}
+
 /// The one main action of a page.
 pub struct Action<M> {
     id: Id,
@@ -97,12 +133,13 @@ pub struct Action<M> {
     on: Option<M>,
     hold: f32,
     icon: Option<Icon>,
+    whole: bool,
 }
 
 /// The main action: a filled block that stands on the line. Enter presses it from anywhere on the page
 /// unless the focused component needs Enter itself.
 pub fn action<M>(words: impl Into<Words>, on: M) -> Action<M> {
-    Action { id: Id::new("action"), words: words.into(), on: Some(on), hold: 0.0, icon: None }
+    Action { id: Id::new("action"), words: words.into(), on: Some(on), hold: 0.0, icon: None, whole: false }
 }
 
 impl<M> Action<M> {
@@ -126,6 +163,12 @@ impl<M> Action<M> {
         self
     }
 
+    /// A button of its own for windows, round on all sides, instead of a block that stands on the line.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
     /// A sign behind the words.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
@@ -135,7 +178,7 @@ impl<M> Action<M> {
 
 impl<M: 'static> From<Action<M>> for Node<M> {
     fn from(a: Action<M>) -> Self {
-        let Action { id, words, on, hold, icon: sign } = a;
+        let Action { id, words, on, hold, icon: sign, whole } = a;
         let off = on.is_none();
         let body = move |look: &crate::Look<'_>| {
             let palette = look.env.palette();
@@ -146,9 +189,18 @@ impl<M: 'static> From<Action<M>> for Node<M> {
             } else {
                 (Ink::Action, Ink::OnAction)
             };
-            let mut parts: Vec<Node<M>> = vec![text(words).size(18.0).strong().ink(ink).into()];
+            let label = text(words).size(if whole { 16.0 } else { 18.0 }).strong().ink(ink);
+            let mut parts: Vec<Node<M>> = vec![if whole { label.lines(1) } else { label }.into()];
             if let Some(i) = sign {
-                parts.push(icon(i, 22.0, 2.0, ink));
+                parts.push(icon(i, if whole { 18.0 } else { 22.0 }, 2.0, ink));
+            }
+            if whole {
+                let block = row(parts).gap(8.0).height(HIGH).pad_xy(20.0, 0.0).back(back).radius(ROUNDED);
+                // In a bright design the ground of a button that is off is nearly that of the window.
+                let block = if off { block.edge(Ink::Hairline, [1.0; 4]) } else { block };
+                let inner = if look.focused { ink } else { Ink::Raw(crate::Color::CLEAR) };
+                let line = space().fill().edge(inner, [1.5; 4]).radius(RADIUS);
+                return stack([block, stack([line]).fill().pad(3.0)]);
             }
             let block =
                 row(parts).gap(12.0).height(look.env.pick(48.0, 54.0)).pad_xy(28.0, 0.0).back(back).round_top(RADIUS);

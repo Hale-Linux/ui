@@ -1,5 +1,12 @@
 //! The components. Each is a small builder that turns into a [`Node`](crate::Node).
 
+/// The radius of buttons and of the grounds of rows in a window. It follows the design of the person.
+pub const ROUNDED: f32 = 8.0;
+
+/// How far the ground of a [`flush`](Choice::flush) row lies outside its words. Give the row that much more
+/// room on both sides, and its words stand under the words above it.
+pub const REACH: f32 = 14.0;
+
 mod choice;
 mod disk;
 mod field;

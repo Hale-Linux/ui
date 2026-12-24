@@ -3,7 +3,7 @@ use crate::{
     lang::Words,
     make::{column, row, space, stack},
     node::{Align, FILL, Kind, ListSpec, Node},
-    parts::{press::icon, text},
+    parts::{REACH, ROUNDED, press::icon, text},
     raster::Icon,
     tokens::{Ink, LINE_FOCUS, LINE_HAIRLINE, RADIUS},
 };
@@ -60,6 +60,7 @@ pub struct Choice<M> {
     several: bool,
     on_pick: Rc<dyn Fn(usize) -> M>,
     row: Option<f32>,
+    flush: bool,
 }
 
 /// A list from which one row is chosen. Moving with the arrows chooses at once; typing the first letters
@@ -79,6 +80,7 @@ pub fn choice<M>(
         several: false,
         on_pick: Rc::new(on_pick),
         row: None,
+        flush: false,
     }
 }
 
@@ -98,10 +100,18 @@ pub fn choices<M>(
         several: true,
         on_pick: Rc::new(on_toggle),
         row: None,
+        flush: false,
     }
 }
 
 impl<M> Choice<M> {
+    /// For windows: a chosen row and one under the pointer have a round ground that reaches [`REACH`] beyond
+    /// their words, and the lines between the rows are as wide as the words.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
+        self
+    }
+
     /// The height of a row, when the usual one (46, or 68 with a second line) does not fit.
     pub fn row_height(mut self, height: f32) -> Self {
         self.row = Some(height);
@@ -111,7 +121,7 @@ impl<M> Choice<M> {
 
 impl<M: Clone + 'static> From<Choice<M>> for Node<M> {
     fn from(c: Choice<M>) -> Self {
-        let Choice { id, items, chosen, selected, several, on_pick, row } = c;
+        let Choice { id, items, chosen, selected, several, on_pick, row, flush } = c;
         let two = items.iter().any(|i| !i.detail.is_empty());
         let names = items.clone();
         let len = items.len();
@@ -122,13 +132,19 @@ impl<M: Clone + 'static> From<Choice<M>> for Node<M> {
             on_pick,
             follow: !several,
             names: Rc::new(move |i| names[i].title.clone()),
-            build: Box::new(move |i, look| line(&items[i], chosen(i), several, i + 1 < len, look)),
+            build: Box::new(move |i, look| line(&items[i], chosen(i), several, (i + 1 < len, flush), look)),
         };
         Node::new(Kind::List(spec)).id(id).width(FILL)
     }
 }
 
-fn line<M: Clone + 'static>(item: &Item, chosen: bool, several: bool, more: bool, look: &crate::Look<'_>) -> Node<M> {
+fn line<M: Clone + 'static>(
+    item: &Item,
+    chosen: bool,
+    several: bool,
+    (more, flush): (bool, bool),
+    look: &crate::Look<'_>,
+) -> Node<M> {
     let ink = if item.off { Ink::Text3 } else { Ink::Text };
     let title = text(&item.title).size(16.0).lines(1).ink(ink);
     let title = if chosen { title.strong() } else { title.medium() };
@@ -161,6 +177,18 @@ fn line<M: Clone + 'static>(item: &Item, chosen: bool, several: bool, more: bool
     } else {
         Ink::Raw(crate::Color::CLEAR)
     };
+    if flush {
+        let back = if chosen && !several { Ink::Selection } else { back };
+        let mut layers = vec![
+            stack([space().fill().back(back).radius(ROUNDED)]).fill().pad_each(0.0, 0.0, 0.0, LINE_HAIRLINE),
+            row(parts).gap(16.0).fill().pad_xy(REACH, 0.0),
+        ];
+        if more {
+            let line = space().width(FILL).height(LINE_HAIRLINE).back(Ink::Hairline);
+            layers.push(stack([line]).width(FILL).pad_xy(REACH, 0.0).at(Align::Start, Align::End));
+        }
+        return stack(layers).fill();
+    }
     let mut layers = vec![row(parts).gap(16.0).fill().pad_xy(20.0, 0.0)];
     if more {
         layers.push(space().width(FILL).height(LINE_HAIRLINE).back(Ink::Hairline).at(Align::Start, Align::End));

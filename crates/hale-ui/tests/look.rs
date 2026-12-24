@@ -80,3 +80,47 @@ fn a_design_without_motion_stands_still() {
     stage.press(Code::Tab);
     assert!(stage.engine().moving(), "and Hale's own design moves again");
 }
+
+/// Buttons and rows as windows have them: their grounds reach beyond the words, and they can be pressed.
+struct Rows;
+
+impl App for Rows {
+    type Msg = i32;
+
+    fn view(&self, _: &Env) -> Node<i32> {
+        let items = vec![item("One"), item("Two"), item("Three")];
+        let list = stack([choice("list", items, Some(1), |i| i as i32).flush().node()]);
+        let form = col![
+            list.width(FILL).pad_each(-hale_ui::REACH, 0.0, -hale_ui::REACH, 0.0),
+            link("Quiet", 40).framed().id("quiet"),
+            action("Main", 50).whole().id("main"),
+        ];
+        stack([space().fill().back(Ink::Panel), form.gap(20.0).pad(40.0).width(400.0)])
+    }
+
+    fn update(&mut self, msg: i32, cx: &mut Cx<i32>) {
+        if msg >= 40 {
+            cx.quit(msg);
+        }
+    }
+}
+
+#[test]
+fn rows_reach_out_and_buttons_are_pressed() {
+    let stage = || Stage::new(Rows, 500, 400, 1.0, Options::default());
+    let mut s = stage();
+    let at = |s: &Stage<Rows>, x: usize, y: usize| s.pixels()[y * 500 + x];
+    let (panel, chosen) = (at(&s, 5, 5), 40 + 46 + 23);
+    assert_ne!(at(&s, 27, chosen), panel, "the ground begins left of the words");
+    assert_eq!(at(&s, 24, chosen), panel);
+    assert_ne!(at(&s, 372, chosen), panel, "and ends right of them");
+    assert_eq!(at(&s, 26, 40 + 46), panel, "its corners are round");
+    let line = 40 + 45;
+    assert!(at(&s, 41, line) != panel && at(&s, 38, line) == panel, "a line is as wide as the words");
+    assert!(s.is_consistent());
+    assert!(s.click("quiet"));
+    assert_eq!(s.ended(), Some(40));
+    let mut s = stage();
+    s.press(Code::Enter);
+    assert_eq!(s.ended(), Some(50), "Enter is for the main one");
+}

@@ -17,6 +17,7 @@ pub(crate) use watch::Watch;
 use crate::{
     app::App,
     engine::Engine,
+    parts::ROUNDED,
     text::Faces,
     tokens::{Color, DAY, MOTION_NORMAL, MOTION_QUICK, MOTION_SLOW, NIGHT, Palette, RADIUS},
 };
@@ -92,10 +93,17 @@ impl Design {
         }
     }
 
-    /// The radius of the corners of something whose shorter side is `side`. Only the one radius of the
-    /// tokens changes, and a small box never becomes a circle: that would be the sign for one of several.
+    /// The radius of the corners of something whose shorter side is `side`. Only the radius of the
+    /// tokens and that of buttons change, and a small box never becomes a circle: that would be the sign for one of several.
     pub fn round(&self, radius: f32, side: f32) -> f32 {
-        if radius == RADIUS { self.radius.min((side * 0.3).max(RADIUS)) } else { radius }
+        let own = if radius == RADIUS {
+            self.radius
+        } else if radius == ROUNDED {
+            self.radius * ROUNDED / RADIUS
+        } else {
+            return radius;
+        };
+        own.min((side * 0.3).max(RADIUS))
     }
 
     /// How much a page of `room` is enlarged. Not so much that less than `smallest` of it can be seen: the
