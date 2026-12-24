@@ -8,7 +8,7 @@
 # everything, so a small library says for it that everybody is in session 1. How a service of the person's own manager
 # is found in a real system is tested by tests/vm/whole.py.
 set -euo pipefail
-in_root=${IN_ROOT:-/content/scripts/in-root.sh} bus=${SESSION_BUS:-/content/session-bus}
+in_root=${IN_ROOT:-/content/src/tooling/colab/in-root.sh} bus=${SESSION_BUS:-/content/session-bus}
 udmabuf=${SOFT_UDMABUF:-/usr/local/lib/soft-udmabuf.so} here=$(dirname "$(realpath "$0")")
 tree= out=
 while getopts r:o: opt; do case $opt in r) tree=${OPTARG%/} ;; o) out=$OPTARG ;; *) exit 64 ;; esac; done

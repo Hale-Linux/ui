@@ -7,11 +7,12 @@
 #         shot NAME         saves the screen as OUT/NAME.png
 #         input WORDS...    types and moves the mouse, see crates/hale-ui/examples/fake-input.rs
 #   FILE...  programs of this machine for the test; they and fake-input are in its PATH
-# Needs proot, through IN_ROOT (default /content/scripts/in-root.sh), and on a machine without a GPU the
-# library SOFT_UDMABUF (default /usr/local/lib/soft-udmabuf.so); both are in Hale's image repository.
+# Needs proot, through IN_ROOT (default /content/src/tooling/colab/in-root.sh), and on a machine without a GPU the
+# library SOFT_UDMABUF (default /usr/local/lib/soft-udmabuf.so). Both come from colab/ in Hale's repository tooling,
+# and so does the folder SESSION_BUS (default /content/session-bus): shot.sh fetches it when it first runs.
 set -euo pipefail
 die() { echo "kwin.sh: $*" >&2; exit 64; }
-in_root=${IN_ROOT:-/content/scripts/in-root.sh} bus=${SESSION_BUS:-/content/session-bus}
+in_root=${IN_ROOT:-/content/src/tooling/colab/in-root.sh} bus=${SESSION_BUS:-/content/session-bus}
 udmabuf=${SOFT_UDMABUF:-/usr/local/lib/soft-udmabuf.so}
 tree= size=1920x1080 scale=1 monitors=1 layout=tr out= test=
 while getopts r:s:x:m:l:o:t: opt; do case $opt in
@@ -19,7 +20,7 @@ while getopts r:s:x:m:l:o:t: opt; do case $opt in
   x) scale=$OPTARG ;; m) monitors=$OPTARG ;; l) layout=$OPTARG ;; o) out=$OPTARG ;; t) test=$(realpath "$OPTARG") ;; *) exit 64 ;;
 esac; done
 shift $((OPTIND - 1))
-[[ -d $tree/usr && -n $out && -f $test ]] || { sed -n '4,11s/^# \{0,1\}//p' "$0"; exit 64; }
+[[ -d $tree/usr && -n $out && -f $test ]] || { sed -n '4,12s/^# \{0,1\}//p' "$0"; exit 64; }
 mkdir -p "$out"; run=$(mktemp -d "$(realpath "$out")/run.XXXXXX")
 mkdir -m 700 "$run/home" "$run/runtime"; mkdir -p "$run/pics" "$run/bin" "$run/home/.config"
 cp "$test" "$run/test.sh"; cp "$@" "$run/bin/"; [[ ! -e $udmabuf ]] || cp "$udmabuf" "$run/udmabuf.so"

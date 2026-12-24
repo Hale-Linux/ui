@@ -27,7 +27,7 @@ What Hale draws itself, outside of Plasma:
     make desktop TREE=…  # the Wayland back end in that image's own KWin, without a screen
     make install DESTDIR=…
 
-Needs Rust 1.90 and the headers of libinput, libudev, libxkbcommon and PAM.
+Needs Rust 1.90 and the headers of libinput, libseat, libudev, libxkbcommon and PAM.
 
 Tests compare what they draw with the pictures in `tests/pictures` of each crate. After a wanted change
 `HALE_UI_ACCEPT=1 make check` takes over the new ones; look at them before committing.
