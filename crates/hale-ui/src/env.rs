@@ -142,7 +142,12 @@ impl Env {
 
     pub(crate) fn set_still(&mut self, still: bool) {
         self.wants_still = still;
-        self.still = still || self.design.as_ref().is_some_and(|d| d.still());
+        self.still = still || self.design().is_some_and(Design::still);
+    }
+
+    pub(crate) fn set_mood(&mut self, mood: Mood) {
+        self.mood = mood;
+        self.set_still(self.wants_still);
     }
 
     /// The radius of the corners of something whose shorter side is `side`.

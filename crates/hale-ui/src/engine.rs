@@ -149,7 +149,7 @@ impl<A: App> Engine<A> {
     /// Changes the colours from outside, for instance because the desktop did.
     pub fn set_mood(&mut self, mood: Mood) {
         if self.env.mood != mood {
-            self.env.mood = mood;
+            self.env.set_mood(mood);
             self.dirty = true;
         }
     }
@@ -310,7 +310,7 @@ impl<A: App> Engine<A> {
                 Command::Focus(id) => self.env.focus = id,
                 Command::Lang(lang) => self.env.lang = lang,
                 Command::Tongue(tongue) => self.env.tongue = tongue,
-                Command::Mood(mood) => self.env.mood = mood,
+                Command::Mood(mood) => self.env.set_mood(mood),
                 Command::Still(still) => self.env.set_still(still),
                 Command::Top(id) => {
                     self.ui.scrolls.remove(&id);
