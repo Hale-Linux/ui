@@ -107,19 +107,19 @@ impl<A: App> Engine<A> {
                 self.ui.lists.insert(id, state);
                 msg.map_or(Done::Yes, Done::Send)
             }
-            What::Scroll { most } => {
-                let most = *most;
+            What::Scroll { far, page, .. } => {
+                let (far, page) = (*far, *page);
                 let now = self.ui.scrolls.get(&id).copied().unwrap_or(0.0);
                 let to = match key.code {
                     Code::Up => now - 48.0,
                     Code::Down => now + 48.0,
-                    Code::PageUp => now - view * 0.9,
-                    Code::PageDown | Code::Space => now + view * 0.9,
+                    Code::PageUp => now - page * 0.9,
+                    Code::PageDown | Code::Space => now + page * 0.9,
                     Code::Home => 0.0,
-                    Code::End => most,
+                    Code::End => far,
                     _ => return Done::No,
                 };
-                self.ui.scrolls.insert(id, to.clamp(0.0, most));
+                self.ui.scrolls.insert(id, to.clamp(0.0, far));
                 Done::Yes
             }
         }
@@ -222,8 +222,8 @@ impl<A: App> Engine<A> {
         }
         let Some(area) = region.inside else { return };
         let (rect, Some(outer)) = (region.rect, self.region(area)) else { return };
-        let What::Scroll { most } = outer.what else { return };
-        let now = self.ui.scrolls.get(&area).copied().unwrap_or(0.0);
+        let What::Scroll { most, far, .. } = outer.what else { return };
+        let now = self.ui.scrolls.get(&area).copied().unwrap_or(0.0).min(most);
         let (above, below) = (rect.y - outer.rect.y - 16.0, rect.y + rect.h + 16.0 - outer.rect.y - outer.rect.h);
         let to = if above < 0.0 {
             now + above
@@ -232,7 +232,7 @@ impl<A: App> Engine<A> {
         } else {
             now
         };
-        self.ui.scrolls.insert(area, to.clamp(0.0, most));
+        self.ui.scrolls.insert(area, to.clamp(0.0, far));
     }
 
     /// Presses something, or starts holding it when that is what it takes.
@@ -245,13 +245,13 @@ impl<A: App> Engine<A> {
     fn scroll_page(&mut self, code: Code) -> bool {
         let Some(screen) = self.screens.get(self.active()) else { return false };
         let area = screen.regions.iter().find_map(|r| match r.what {
-            What::Scroll { most } if most > 0.5 => Some((r.id, most, r.rect.h)),
+            What::Scroll { far, page, .. } if far > 0.5 => Some((r.id, far, page)),
             _ => None,
         });
-        let Some((id, most, high)) = area else { return false };
-        let by = if code == Code::PageUp { -0.9 } else { 0.9 } * high;
+        let Some((id, far, page)) = area else { return false };
+        let by = if code == Code::PageUp { -0.9 } else { 0.9 } * page;
         let now = self.ui.scrolls.get(&id).copied().unwrap_or(0.0);
-        self.ui.scrolls.insert(id, (now + by).clamp(0.0, most));
+        self.ui.scrolls.insert(id, (now + by).clamp(0.0, far));
         true
     }
 
@@ -334,7 +334,7 @@ impl<A: App> Engine<A> {
         let Some(s) = self.screens.get(screen) else { return };
         let hit = s.regions.iter().rev().find_map(|r| match &r.what {
             _ if !r.clip.contains(x, y) => None,
-            What::Scroll { most } if *most > 0.0 => Some((r.id, *most, None)),
+            What::Scroll { far, .. } if *far > 0.0 => Some((r.id, *far, None)),
             What::List { len, row, state, .. } if *len as f32 * row > r.rect.h => {
                 Some((r.id, *len as f32 * row - r.rect.h, Some(state.clone())))
             }

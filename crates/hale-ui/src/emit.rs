@@ -41,7 +41,12 @@ pub(crate) enum What<M> {
         slide: f32,
     },
     Scroll {
+        /// How far it has to move to show its end on this screen.
         most: f32,
+        /// The same on the screen that has the least room for it.
+        far: f32,
+        /// How much of it that screen shows at once.
+        page: f32,
     },
     List {
         len: usize,
@@ -60,7 +65,7 @@ impl<M> Region<M> {
             What::Press { on, .. } => on.is_some(),
             What::Edit { .. } => true,
             What::List { len, .. } => *len > 0,
-            What::Scroll { most } => *most > 0.5,
+            What::Scroll { far, .. } => *far > 0.5,
         }
     }
 }
@@ -178,7 +183,8 @@ impl<'a, M: Clone + 'static> Emitter<'a, M> {
             Body::Scroll { inner, offset } => {
                 let view = both(clip, rect);
                 let (all, before) = (inner.h, self.inside.replace(id));
-                self.region(id, rect, clip, autofocus, What::Scroll { most: (all - content.h).max(0.0) });
+                let most = (all - content.h).max(0.0);
+                self.region(id, rect, clip, autofocus, What::Scroll { most, far: most, page: content.h });
                 self.regions.last_mut().expect("just added").inside = before;
                 self.emit(*inner, x, y - offset, view);
                 self.inside = before;

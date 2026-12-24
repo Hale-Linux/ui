@@ -141,7 +141,8 @@ impl Env {
     }
 
     /// Whether the end of a [`scroll`](crate::scroll) area was on screen at least once since it has this
-    /// name. True as well when everything fits. For pages where nothing may be overlooked.
+    /// name, and with several screens on all of them at once. True as well when everything fits. For pages
+    /// where nothing may be overlooked.
     pub fn read_to_end(&self, id: impl Into<Id>) -> bool {
         self.read.contains(&id.into())
     }

@@ -213,6 +213,7 @@ impl<A: App> Engine<A> {
             for (i, d) in damage.iter_mut().enumerate() {
                 d.extend(&self.build(i));
             }
+            self.level_scrolls();
             let read = self.note_ends();
             if !self.settle_focus() && !read {
                 break;
@@ -224,14 +225,32 @@ impl<A: App> Engine<A> {
         self.damage = damage;
     }
 
-    /// Remembers which scroll areas show their end. True when there is a new one.
+    /// All screens show the same page, and nobody knows at which one the person looks. So a scroll area moves
+    /// as far, and in steps as small, as the screen with the least room needs.
+    fn level_scrolls(&mut self) {
+        let mut all: Vec<(Id, f32, f32)> = Vec::new();
+        for r in self.screens.iter().flat_map(|s| &s.regions) {
+            let What::Scroll { most, page, .. } = r.what else { continue };
+            match all.iter_mut().find(|a| a.0 == r.id) {
+                Some(a) => (a.1, a.2) = (a.1.max(most), a.2.min(page)),
+                None => all.push((r.id, most, page)),
+            }
+        }
+        for r in self.screens.iter_mut().flat_map(|s| &mut s.regions) {
+            if let (What::Scroll { far, page, .. }, Some(a)) = (&mut r.what, all.iter().find(|a| a.0 == r.id)) {
+                (*far, *page) = (a.1, a.2);
+            }
+        }
+    }
+
+    /// Remembers which scroll areas show their end on every screen. True when there is a new one.
     fn note_ends(&mut self) -> bool {
         let (ui, read) = (&self.ui, &mut self.env.read);
         let mut new = false;
         for r in self.screens.iter().flat_map(|s| &s.regions) {
-            if let What::Scroll { most } = r.what {
+            if let What::Scroll { far, .. } = r.what {
                 let at = ui.scrolls.get(&r.id).copied().unwrap_or(0.0);
-                new |= at >= most - 1.0 && read.insert(r.id);
+                new |= at >= far - 1.0 && read.insert(r.id);
             }
         }
         new
