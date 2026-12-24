@@ -46,6 +46,10 @@ fn is_name(name: &str) -> bool {
 
 fn screen() -> ExitCode {
     guard(true);
+    // The end of greetd's session hangs up its terminal, at the very moment in which our last picture has to stay.
+    // While the screen can be used, the toolkit listens to this signal itself.
+    // SAFETY: plain numbers, before there is a second thread.
+    unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
     let Some(socket) = std::env::var_os("GREETD_SOCK") else {
         eprintln!("greetd did not say how to reach it (GREETD_SOCK)");
         return ExitCode::FAILURE;

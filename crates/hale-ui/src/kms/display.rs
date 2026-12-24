@@ -109,6 +109,15 @@ impl Display {
 
     /// Leaves the picture where it is and everything else to the next program.
     pub fn linger(mut self) -> Picture {
+        #[cfg(feature = "seat")]
+        if self.access.session.is_some() {
+            super::vt::text_behind();
+            for (o, card) in self.outputs.iter_mut().zip(&self.on) {
+                if let Err(e) = o.show(&self.cards[*card]) {
+                    eprintln!("display: the last picture does not stay: {e}");
+                }
+            }
+        }
         self.cards.iter().for_each(Card::leave);
         #[cfg(feature = "seat")]
         if let Some(session) = &self.access.session {

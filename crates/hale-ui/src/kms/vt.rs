@@ -95,6 +95,17 @@ fn set(tty: &OwnedFd, op: Opcode, value: usize) -> io::Result<i32> {
     unsafe { sys::number(tty, op, value) }
 }
 
+/// Puts our terminal back to text while the monitors are still ours. The kernel shows its console by force when that
+/// changes, whoever has the monitors, so the picture has to be shown once more afterwards. logind does the same when
+/// a session ends, too late for that; after us it finds nothing left to change.
+#[cfg(feature = "seat")]
+pub(super) fn text_behind() {
+    let tty = open("/dev/tty", OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC, Mode::empty());
+    if let Err(e) = tty.and_then(|tty| set(&tty, KDSETMODE, KD_TEXT)) {
+        eprintln!("display: the last picture may not stay: {e}");
+    }
+}
+
 /// Lets terminals be switched again. The kernel keeps the lock of [`Setup::stay_in_front`] when the program
 /// that took it is killed, and nobody could leave its terminal any more: whoever watches over such a program
 /// calls this after its end, whatever became of it. Harmless when there is no lock.
