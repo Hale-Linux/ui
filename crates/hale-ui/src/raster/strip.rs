@@ -226,6 +226,10 @@ impl Strip<'_> {
             let from = ((y - self.area.y0) * self.area.w() + a.x0 - self.area.x0) as usize;
             let edge = y < area.y0 + deep || y >= area.y1 - deep;
             for (i, (p, s)) in self.row(y, a.x0, a.x1).iter_mut().zip(&layer[from..]).enumerate() {
+                // Most of a layer is empty.
+                if *s == 0 {
+                    continue;
+                }
                 let x = a.x0 + i as i32;
                 let mut amount = u32::from(opacity);
                 if edge && (x < area.x0 + deep || x >= area.x1 - deep) {

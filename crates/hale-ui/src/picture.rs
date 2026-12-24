@@ -79,6 +79,15 @@ impl Picture {
         self.id
     }
 
+    /// The same picture, worked out once and kept: four bytes a pixel, for one that lies below things that
+    /// move.
+    pub fn kept(self) -> Self {
+        let Source::Painter(paint) = &self.source else { return self };
+        let mut pixels = vec![0; self.w as usize * self.h as usize];
+        pixels.chunks_exact_mut(self.w as usize).zip(0..).for_each(|(row, y)| paint(0, y, row));
+        Self::new(self.w, self.h, Source::Pixels(pixels))
+    }
+
     /// The picture scaled so that it fills `width` by `height`; what sticks out is cut off evenly.
     pub fn cover(&self, width: u32, height: u32) -> Self {
         let mut own = Vec::new();
@@ -184,6 +193,23 @@ mod tests {
         assert_eq!((row[0], row[39]), (0, 0));
         p.row(0, 20, &mut row);
         assert_eq!((row[1], row[20]), (u32::MAX, u32::MAX));
+    }
+
+    #[test]
+    fn a_kept_picture_is_the_painted_one() {
+        let count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = count.clone();
+        let p = Picture::painted(30, 20, move |x, y, row| {
+            seen.set(seen.get() + 1);
+            row.iter_mut().zip(x..).for_each(|(p, x)| *p = 0xFF00_0000 | x << 8 | y);
+        });
+        let p = p.kept();
+        let mut row = [0; 4];
+        for y in 0..20 {
+            p.row(26, y, &mut row);
+            assert_eq!(row, [26, 27, 28, 29].map(|x| 0xFF00_0000 | x << 8 | y));
+        }
+        assert_eq!((p.width(), p.height(), count.get()), (30, 20, 20));
     }
 
     #[test]
