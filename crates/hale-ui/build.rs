@@ -125,6 +125,16 @@ fn main() {
         let value = color(&json["sky"]["night"][key], &format!("sky.night.{key}"));
         writeln!(out, "/// {doc}\npub const SKY_{}: Color = {value};", snake(key).to_uppercase()).unwrap();
     }
+    for (key, doc) in [
+        ("top", "The day sky at its upper edge."),
+        ("middle", "The day sky in the middle."),
+        ("bottom", "The day sky at the horizon."),
+        ("light", "The light around the ring by day."),
+        ("warm", "The warmest light, close to the ring by day."),
+    ] {
+        let value = color(&json["sky"]["day"][key], &format!("sky.day.{key}"));
+        writeln!(out, "/// {doc}\npub const SKY_{}: Color = {value};", key.to_uppercase()).unwrap();
+    }
 
     let dir = env::var("OUT_DIR").unwrap();
     fs::write(Path::new(&dir).join("tokens.rs"), out).unwrap();

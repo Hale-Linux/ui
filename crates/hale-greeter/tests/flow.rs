@@ -281,3 +281,29 @@ fn escape_wipes_what_was_typed() {
     l.stage.press(Code::Enter);
     assert_eq!(l.requests(), [secret("doğru")]);
 }
+
+#[test]
+fn a_picture_belongs_to_its_person() {
+    let mut l = Login::new(Lang::Tr, SCREEN);
+    let file = include_bytes!("face.png").to_vec();
+    l.world.borrow_mut().face = Some(("isik".into(), file));
+    l.ready();
+    let without = l.stage.pixels().to_vec();
+    // Somebody else has no picture: everything is as it was.
+    l.face(b"\x89PNG but broken");
+    assert_eq!(l.stage.pixels(), without);
+    l.stage.click("others");
+    l.pass(300.0);
+    l.stage.click("person 2");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    l.pass(400.0);
+    assert!(l.stage.shows("Işıl Şahin"));
+    let with = l.stage.pixels();
+    // The middle of the ring of the login on this screen.
+    let place = hale_greeter::place::Place::login(1366.0, 768.0);
+    let at = |x: f32, y: f32| with[y as usize * 1366 + x as usize];
+    let (x, y) = (place.ring[0] + place.ring[2] / 2.0, place.ring[1] + place.ring[2] / 2.0);
+    let before = without[y as usize * 1366 + x as usize];
+    assert_ne!(at(x, y), before, "the picture is not there");
+    assert!(l.stage.is_consistent());
+}

@@ -42,6 +42,13 @@ fn person(line: &str) -> Option<Person> {
     Some(Person { login: login.to_owned(), name: if name.is_empty() { login.to_owned() } else { name } })
 }
 
+/// The home of an account in a file like `/etc/passwd`.
+pub fn home(passwd: &str, login: &str) -> Option<PathBuf> {
+    let line = passwd.lines().find(|l| l.split(':').next() == Some(login))?;
+    let home = Path::new(line.split(':').nth(5)?);
+    (home.is_absolute() && home != Path::new("/")).then(|| home.to_owned())
+}
+
 /// Whether this can be the name of an account: what is typed goes into the journal and to PAM.
 pub fn is_login(name: &str) -> bool {
     let fine = |c: char| !c.is_control() && !c.is_whitespace() && !"/:\"'\\".contains(c);
@@ -94,6 +101,16 @@ mod tests {
         let people = all(passwd);
         let names: Vec<_> = people.iter().map(|p| (p.login.as_str(), p.name.as_str())).collect();
         assert_eq!(names, [("deniz", "Deniz Kaya"), ("misafir", "misafir"), ("zeynep", "Zeynep Işık")]);
+    }
+
+    #[test]
+    fn homes_are_found_by_the_whole_name() {
+        let passwd = "deniz2:x:1001:1001::/var/home/deniz2:/bin/bash\ndeniz:x:1000:1000:Deniz:/var/home/deniz:/bin/bash\n\
+            odd:x:1002:1002::relative:/bin/sh\nshort:x\n";
+        assert_eq!(home(passwd, "deniz").as_deref(), Some(Path::new("/var/home/deniz")));
+        for nobody in ["odd", "short", "", "x"] {
+            assert_eq!(home(passwd, nobody), None, "{nobody}");
+        }
     }
 
     #[test]

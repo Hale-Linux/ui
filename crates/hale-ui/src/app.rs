@@ -3,11 +3,12 @@
 use crate::{
     env::{Env, Id},
     input::Key,
-    lang::Lang,
+    lang::{Lang, Tongue},
     mail::Sender,
     node::Node,
     tokens::Mood,
 };
+use std::sync::Arc;
 
 /// A program with a screen.
 ///
@@ -45,6 +46,7 @@ pub(crate) enum Command<M> {
     After(f64, M),
     Focus(Option<Id>),
     Lang(Lang),
+    Tongue(Option<Arc<Tongue>>),
     Mood(Mood),
     Still(bool),
     Top(Id),
@@ -123,6 +125,11 @@ impl<M> Cx<M> {
     pub fn set_lang(&mut self, lang: Lang) {
         self.lang = lang;
         self.commands.push(Command::Lang(lang));
+    }
+
+    /// Shows the English texts in a third language from now on, or in English again.
+    pub fn set_tongue(&mut self, tongue: Option<Arc<Tongue>>) {
+        self.commands.push(Command::Tongue(tongue));
     }
 
     /// Changes the colours.

@@ -7,7 +7,7 @@ use hale_greeter::{
     system::{Battery, Layout, Moment, Outside, Power},
     wire::{Reply, Request, Style, Trouble},
 };
-use hale_ui::{Lang, Mood, Options, headless::Stage};
+use hale_ui::{Lang, Mood, Options, Portrait, headless::Stage};
 use std::{cell::RefCell, rc::Rc, sync::mpsc};
 
 pub struct World {
@@ -18,6 +18,8 @@ pub struct World {
     pub remembered: Option<String>,
     pub powered: Vec<Power>,
     pub refuses: bool,
+    /// Whose picture is there, and the file.
+    pub face: Option<(String, Vec<u8>)>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -31,6 +33,10 @@ impl Outside for Fake {
     }
     fn remember(&self, login: &str) {
         self.0.borrow_mut().remembered = Some(login.to_owned());
+    }
+    fn portrait(&self, login: &str) -> Box<dyn FnOnce() -> Option<Portrait> + Send> {
+        let face = self.0.borrow().face.clone().filter(|f| f.0 == login);
+        Box::new(move || Portrait::decode(&face?.1))
     }
     fn now(&self) -> Moment {
         self.0.borrow().now
@@ -80,6 +86,7 @@ impl Login {
             remembered: None,
             powered: Vec::new(),
             refuses: false,
+            face: None,
         }));
         let asked = Rc::new(RefCell::new(None));
         let ours = asked.clone();
@@ -122,6 +129,13 @@ impl Login {
     /// Lets time pass, as the display would: frame by frame.
     pub fn pass(&mut self, ms: f64) {
         self.stage.advance(ms);
+    }
+
+    /// Deniz has this picture, as if it had been there from the start.
+    pub fn face(&mut self, file: &[u8]) {
+        let face = Portrait::decode(file);
+        self.stage.engine().send(Msg::Face("deniz".into(), face));
+        self.stage.advance(300.0);
     }
 
     /// Everything has arrived and PAM waits for the password.

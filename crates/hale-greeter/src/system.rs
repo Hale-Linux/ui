@@ -1,7 +1,7 @@
 //! What the login screen asks this computer: the time, the battery, the keyboard, and to switch off.
 
 use crate::people::{self, Memory, Person};
-use hale_ui::{Words, same, t};
+use hale_ui::{Portrait, Words, same, t};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -72,6 +72,8 @@ pub trait Outside {
     fn last(&self) -> Option<String>;
     /// Remembers the account that is used now.
     fn remember(&self, login: &str);
+    /// Looks for the picture of an account. Takes a moment, so it runs in a thread.
+    fn portrait(&self, login: &str) -> Box<dyn FnOnce() -> Option<Portrait> + Send>;
     /// The time.
     fn now(&self) -> Moment;
     /// The battery, if there is one.
@@ -108,6 +110,12 @@ impl Outside for Computer {
         if let Err(e) = self.memory.write(login) {
             eprintln!("cannot remember who logged in: {e}");
         }
+    }
+
+    fn portrait(&self, login: &str) -> Box<dyn FnOnce() -> Option<Portrait> + Send> {
+        let home = people::home(&fs::read_to_string("/etc/passwd").unwrap_or_default(), login);
+        let places = pictures_of(login, home);
+        Box::new(move || places.iter().find_map(|place| Portrait::read(place)))
     }
 
     fn now(&self) -> Moment {
@@ -148,6 +156,14 @@ impl Outside for Computer {
             }
         })
     }
+}
+
+/// Where the picture of an account may be, the best place first: the one the settings of the desktop
+/// write to, then the person's own file, when it can be read from here.
+fn pictures_of(login: &str, home: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut places = vec![Path::new("/var/lib/AccountsService/icons").join(login)];
+    places.extend(home.map(|home| home.join(".face.icon")));
+    places
 }
 
 /// All batteries that power the computer itself, taken together.

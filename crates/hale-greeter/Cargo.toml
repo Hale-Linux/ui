@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 hale-told = { path = "../hale-told" }
-hale-ui = { workspace = true, features = ["kms", "pointer", "seat"] }
+hale-ui = { workspace = true, features = ["kms", "pointer", "portrait", "seat"] }
 libc = "0.2.192"
 rustix = { workspace = true }
 serde = { workspace = true }

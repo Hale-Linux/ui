@@ -6,6 +6,7 @@
 //! who logged in.
 
 pub mod desktop;
+mod faces;
 pub mod journal;
 pub mod keeper;
 pub mod people;

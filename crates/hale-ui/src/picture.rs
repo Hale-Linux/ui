@@ -114,6 +114,19 @@ impl Picture {
         Self::new(width.max(1) as i32, height.max(1) as i32, Source::Pixels(pixels))
     }
 
+    /// The middle of the picture as a circle of `size` pixels, for a photo inside a ring.
+    pub fn round(&self, size: u32) -> Self {
+        let mut cut = self.cover(size, size);
+        let Source::Pixels(pixels) = &mut cut.source else { return cut };
+        let (side, r) = (size.max(1) as usize, size.max(1) as f32 / 2.0);
+        for (i, p) in pixels.iter_mut().enumerate() {
+            let (dx, dy) = ((i % side) as f32 + 0.5 - r, (i / side) as f32 + 0.5 - r);
+            let inside = (r - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            *p = crate::raster::scale(*p, (inside * 255.0 + 0.5) as u32);
+        }
+        cut
+    }
+
     fn sample(&self, pixels: &[u32], u: f32, v: f32) -> [f32; 4] {
         let (x, y) = (u.floor(), v.floor());
         let (fx, fy) = (u - x, v - y);
@@ -161,6 +174,16 @@ mod tests {
         let mut row = [0; 8];
         p.row(0, 0, &mut row);
         assert_eq!((row[0], row[7]), (0xFFFF_0000, 0xFF00_00FF));
+    }
+
+    #[test]
+    fn a_round_picture_has_no_corners() {
+        let p = Picture::from_rgba(3, 2, &[255; 24]).unwrap().round(40);
+        let mut row = [0; 40];
+        p.row(0, 0, &mut row);
+        assert_eq!((row[0], row[39]), (0, 0));
+        p.row(0, 20, &mut row);
+        assert_eq!((row[1], row[20]), (u32::MAX, u32::MAX));
     }
 
     #[test]

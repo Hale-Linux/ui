@@ -1,15 +1,18 @@
 //! What happens on the login screen: who is it, what does PAM ask, and what comes after.
 
 use crate::{
-    desktop,
+    faces::Faces,
     people::{Person, is_login},
     system::{Battery, Layout, Moment, Outside, Power},
     talk::Heard,
-    wire::{Reply, Request, Style, Trouble},
+    wire::{Request, Style},
 };
 use hale_told::Question;
-use hale_ui::{App, Code, Cx, Env, Key, Node, Press, Secret, Sender, Words, t};
+use hale_ui::{App, Code, Cx, Env, Key, Node, Portrait, Press, Secret, Sender, Words, t};
 use std::{collections::VecDeque, sync::mpsc};
+
+mod answers;
+mod power;
 
 /// Everything that can happen.
 #[derive(Clone, Debug)]
@@ -40,6 +43,8 @@ pub enum Msg {
     Power(Power),
     /// That was refused, or it is under way.
     PowerDone(Power, Result<(), String>),
+    /// The picture of a person was looked for.
+    Face(String, Option<Portrait>),
     /// There was time enough to read what PAM said in this conversation.
     Read(u32),
     /// The last picture is on the screen.
@@ -124,6 +129,7 @@ pub struct Screen {
     pub(crate) battery: Option<Battery>,
     pub(crate) layouts: Vec<Layout>,
     pub(crate) pictures: crate::view::Pictures,
+    pub(crate) faces: Faces,
 }
 
 /// How long the picture of the boot screen stands still, in milliseconds.
@@ -165,6 +171,7 @@ impl Screen {
             battery,
             layouts,
             pictures: Default::default(),
+            faces: Faces::default(),
         }
     }
 
@@ -233,7 +240,18 @@ impl Screen {
             self.send(Request::Cancel);
             self.step = Step::Name;
         }
+        self.look_for_face(cx);
         cx.unfocus();
+    }
+
+    /// Gets the picture of the chosen person. Nobody waits for it.
+    fn look_for_face(&mut self, cx: &mut Cx<Msg>) {
+        let Some(login) = self.who.as_ref().map(|p| p.login.clone()).filter(|l| self.faces.is_new(l)) else { return };
+        let (work, sender) = (self.outside.portrait(&login), cx.sender());
+        let look = move || sender.send(Msg::Face(login, work()));
+        if let Err(e) = std::thread::Builder::new().name("face".into()).spawn(look) {
+            eprintln!("cannot look for a picture: {e}");
+        }
     }
 
     fn say(&mut self, words: Words, bad: bool) {
@@ -276,124 +294,6 @@ impl Screen {
         }
         cx.unfocus();
     }
-
-    fn start(&mut self) {
-        self.step = Step::Starting;
-        self.send(Request::Start { cmd: desktop::command(), env: desktop::environment() });
-    }
-
-    fn heard(&mut self, heard: Heard, cx: &mut Cx<Msg>) {
-        let Some((conversation, about)) = self.pending.pop_front() else { return };
-        if conversation != self.conversation {
-            return;
-        }
-        let reply = match heard {
-            Ok(reply) => reply,
-            Err(e) => {
-                eprintln!("greetd cannot be reached: {e}");
-                self.stop(t("Oturum açma hizmeti yanıt vermiyor", "The login service does not answer"));
-                return;
-            }
-        };
-        match (about, reply) {
-            (About::Cancel, _) => {}
-            (About::Start, Reply::Success) => {
-                if let Some(who) = &self.who {
-                    self.outside.remember(&who.login);
-                }
-                self.scene = Scene::Leaving(t("Masaüstü açılıyor", "Opening the desktop"));
-                cx.after(LEAVE, Msg::Leave);
-            }
-            (About::Start, reply) => {
-                eprintln!("greetd did not start the desktop: {reply:?}");
-                self.stop(t("Masaüstü açılamadı, bir daha dene", "The desktop could not be opened, try again"));
-            }
-            (About::Login, Reply::Success) => {
-                if self.asked && self.said.is_empty() {
-                    self.start();
-                } else {
-                    // An account without a password must not open by itself, and a warning needs a reader.
-                    self.step = Step::Accepted;
-                    if self.asked {
-                        cx.after(READ, Msg::Read(self.conversation));
-                    }
-                }
-            }
-            (About::Login, Reply::AuthMessage { auth_message_type, auth_message }) => {
-                self.told(auth_message_type, &auth_message, cx);
-            }
-            (About::Login, Reply::Error { error_type, description }) => self.refused(error_type, &description, cx),
-        }
-    }
-
-    fn told(&mut self, style: Style, message: &str, cx: &mut Cx<Msg>) {
-        match style {
-            Style::Info | Style::Error => {
-                let words = hale_told::notice(message);
-                if !words.is_empty() {
-                    self.say(words, style == Style::Error);
-                }
-                self.send(Request::Answer(None));
-            }
-            Style::Visible | Style::Secret => {
-                self.asked = true;
-                self.style = style;
-                self.question = hale_told::question(message);
-                self.step = Step::Asked;
-                if self.question.password
-                    && let Some(answer) = self.held.take()
-                {
-                    self.step = Step::Checking;
-                    self.send(Request::Answer(Some(answer)));
-                } else {
-                    cx.unfocus();
-                }
-            }
-        }
-    }
-
-    fn refused(&mut self, trouble: Trouble, description: &str, cx: &mut Cx<Msg>) {
-        self.held = None;
-        if trouble == Trouble::Error {
-            eprintln!("greetd: {description}");
-            let words = if description.contains("NEW_AUTHTOK_REQD") {
-                t(
-                    "Parolanın süresi dolmuş. Yenisini belirlemek için Ctrl+Alt+F2 tuşlarına bas ve orada oturum aç",
-                    "Your password has expired. To set a new one, press Ctrl+Alt+F2 and log in there",
-                )
-            } else {
-                t("Oturum açılamadı", "Logging in did not work")
-            };
-            self.stop(words);
-            return;
-        }
-        let words = if !self.question.password {
-            t("Yanıt kabul edilmedi", "The answer was not accepted")
-        } else if self.people.iter().any(|p| self.who.as_ref() == Some(p)) {
-            t("Parola doğru değil", "Wrong password")
-        } else {
-            t("Ad ya da parola doğru değil", "Wrong name or password")
-        };
-        if !self.asked {
-            // It did not even ask, so asking again would go round in circles.
-            self.stop(words);
-            return;
-        }
-        self.failed = true;
-        self.said.insert(0, Said { words, bad: true });
-        self.said.truncate(3);
-        self.begin();
-        cx.unfocus();
-    }
-
-    /// Something other than a wrong answer went wrong; the next Enter tries again.
-    fn stop(&mut self, words: Words) {
-        self.held = None;
-        self.step = Step::Stuck;
-        self.failed = true;
-        self.say(words, true);
-    }
-
     fn read_clock(&mut self) {
         self.now = self.outside.now();
         self.battery = self.outside.battery();
@@ -404,39 +304,6 @@ impl Screen {
         // At the full minute; and often enough to notice the charger and a sleep.
         let rest = 60.0 - f64::from(self.now.second.min(59));
         cx.after((rest * 1000.0 + 20.0).min(10_000.0), Msg::Tick);
-    }
-
-    fn power(&mut self, what: Power, cx: &mut Cx<Msg>) {
-        self.typed = Secret::default();
-        let (work, sender) = (self.outside.power(what), cx.sender());
-        let spawned = std::thread::Builder::new().name("power".into()).spawn(move || {
-            sender.send(Msg::PowerDone(what, work()));
-        });
-        if let Err(e) = spawned {
-            eprintln!("cannot ask for {what:?}: {e}");
-        }
-    }
-
-    fn power_done(&mut self, what: Power, result: Result<(), String>) {
-        match (what, result) {
-            (Power::Sleep, Ok(())) => self.read_clock(),
-            (Power::Restart, Ok(())) => self.scene = Scene::Leaving(t("Yeniden başlatılıyor", "Restarting")),
-            (Power::Off, Ok(())) => self.scene = Scene::Leaving(t("Kapatılıyor", "Shutting down")),
-            (what, Err(e)) => {
-                eprintln!("{what:?} was refused: {e}");
-                let words = match what {
-                    Power::Sleep => t("Bilgisayar uyutulamadı", "The computer did not go to sleep"),
-                    Power::Restart => t(
-                        "Yeniden başlatılmadı: başka biri hâlâ oturumda",
-                        "Not restarted: somebody else is still logged in",
-                    ),
-                    Power::Off => {
-                        t("Kapatılmadı: başka biri hâlâ oturumda", "Not switched off: somebody else is still logged in")
-                    }
-                };
-                self.say(words, true);
-            }
-        }
     }
 }
 
@@ -459,6 +326,7 @@ impl App for Screen {
         if self.who.is_none() && self.people.len() == 1 {
             self.who = self.people.first().cloned();
         }
+        self.look_for_face(cx);
         self.begin();
         self.tick(cx);
         cx.after(HOLD, Msg::Rise);
@@ -524,6 +392,7 @@ impl App for Screen {
                 self.power_done(what, result);
                 cx.unfocus();
             }
+            Msg::Face(login, face) => self.faces.found(login, face),
             Msg::Read(conversation) => {
                 if conversation == self.conversation && self.step == Step::Accepted {
                     self.start();

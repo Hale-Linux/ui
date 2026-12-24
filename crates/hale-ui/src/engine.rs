@@ -309,6 +309,7 @@ impl<A: App> Engine<A> {
                 Command::After(at, msg) => self.timers.push((at, msg)),
                 Command::Focus(id) => self.env.focus = id,
                 Command::Lang(lang) => self.env.lang = lang,
+                Command::Tongue(tongue) => self.env.tongue = tongue,
                 Command::Mood(mood) => self.env.mood = mood,
                 Command::Still(still) => self.env.still = still,
                 Command::Top(id) => {

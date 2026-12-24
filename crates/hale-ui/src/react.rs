@@ -95,9 +95,8 @@ impl<A: App> Engine<A> {
                         }
                         state.typed.push_str(key.text.as_deref().unwrap_or_default());
                         state.typed_at = self.env.now;
-                        let lang = self.env.lang;
                         let wanted = plain(&state.typed);
-                        let starts = |i: &usize| plain(names(*i).get(lang)).starts_with(&wanted);
+                        let starts = |i: &usize| plain(&self.env.say(&names(*i))).starts_with(&wanted);
                         state.cursor = (before..len).chain(0..before).find(starts).unwrap_or(before);
                     }
                     _ => return Done::No,

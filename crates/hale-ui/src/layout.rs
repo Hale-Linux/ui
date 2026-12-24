@@ -358,7 +358,7 @@ impl Layouter<'_> {
         let spans = spec.spans.iter();
         let key = TextKey {
             spans: spans
-                .map(|s| (s.0.get(lang).to_owned(), s.1.unwrap_or(spec.face), s.2.unwrap_or(spec.ink)))
+                .map(|s| (self.env.say(&s.0).into_owned(), s.1.unwrap_or(spec.face), s.2.unwrap_or(spec.ink)))
                 .collect(),
             size: (spec.size * self.env.scale * 64.0).round() as u32,
             line: (spec.size * spec.line * self.env.scale).round() as u32,
@@ -396,7 +396,7 @@ impl Layouter<'_> {
             }
         };
         let hint = text.is_none();
-        let text = text.unwrap_or_else(|| spec.placeholder.get(self.env.lang).to_owned());
+        let text = text.unwrap_or_else(|| self.env.say(&spec.placeholder).into_owned());
         self.studio.words.push(if keep { text.clone() } else { String::new() });
         key.spans.push((text, face, ink));
         let shaped = if keep {

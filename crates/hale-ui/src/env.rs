@@ -1,13 +1,15 @@
 //! What a view may know about the world it is drawn in.
 
 use crate::{
-    lang::Lang,
+    lang::{Lang, Tongue, Words},
     tokens::{Mood, Palette, RING_TURN_SECONDS},
 };
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
+    sync::Arc,
 };
 
 /// The name of something that keeps a state between frames: focus, caret, scroll position.
@@ -78,6 +80,7 @@ pub struct Env {
     pub layout: String,
     /// Whether anybody can type. `false` when no keyboard is plugged in, or none that counts here.
     pub keyboard: bool,
+    pub(crate) tongue: Option<Arc<Tongue>>,
     pub(crate) focus: Option<Id>,
     pub(crate) hover: Option<Id>,
     pub(crate) down: Option<Id>,
@@ -100,6 +103,7 @@ impl Env {
             caps: false,
             layout: String::new(),
             keyboard: true,
+            tongue: None,
             focus: None,
             hover: None,
             down: None,
@@ -113,6 +117,16 @@ impl Env {
     /// The colours in use.
     pub fn palette(&self) -> &'static Palette {
         self.mood.palette()
+    }
+
+    /// The words as they are shown: in a third language when one is set and English is on screen.
+    pub fn say<'a>(&self, words: &'a Words) -> Cow<'a, str> {
+        let text = words.get(self.lang);
+        match &self.tongue {
+            Some(tongue) if self.lang == Lang::En && words.tr == words.en => tongue.say(text),
+            Some(tongue) if self.lang == Lang::En => tongue.sentence(text),
+            _ => text.into(),
+        }
     }
 
     /// A small screen, such as 1366x768: use the smaller of two sizes.

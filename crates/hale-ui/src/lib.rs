@@ -60,7 +60,8 @@
 //! ## Rules the components keep for you
 //!
 //! * Colours, sizes and times come from the brand's tokens ([`Ink`], [`Mood`], [`tokens`]).
-//! * Every text exists in Turkish and English ([`t`]); the language can change at any moment.
+//! * Every text exists in Turkish and English ([`t`]); the language can change at any moment, and a
+//!   [`Tongue`] adds a third one.
 //! * Everything can be reached with Tab and the arrows, and the focus is a heavy line.
 //! * Enter presses the page's one main [`action`].
 //! * Nothing moves at rest, and nothing moves at all when [`Options::still`] is set.
@@ -80,6 +81,8 @@ mod make;
 mod node;
 mod parts;
 mod picture;
+#[cfg(feature = "portrait")]
+mod portrait;
 mod raster;
 mod react;
 mod scene;
@@ -103,15 +106,17 @@ pub use engine::{Engine, Options};
 pub use env::{Env, Id};
 pub use geom::{Damage, Px, Rect};
 pub use input::{Code, Event, Key, Mods, Press};
-pub use lang::{Lang, Words, same, t};
+pub use lang::{Lang, Tongue, Words, same, t};
 pub use mail::Sender;
 pub use make::{Place, column, fade, part, picture, pressable, row, scroll, space, spring, stack};
 pub use node::{Align, FILL, Justify, Length, Look, Node};
 pub use parts::*;
 pub use picture::Picture;
+#[cfg(feature = "portrait")]
+pub use portrait::Portrait;
 pub use raster::{Icon, RingState};
 pub use secret::Secret;
-pub use sky::{dithered, moon, night_edges, night_sky};
+pub use sky::{Halo, day_sky_around, dithered, moon, night_edges, night_sky, night_sky_around};
 pub use text::Face;
 pub use tokens::{Color, Ink, Mood, Palette};
 

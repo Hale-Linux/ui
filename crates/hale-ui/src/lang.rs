@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
+mod tongue;
+
+pub use tongue::Tongue;
+
 /// The language on screen. It can change at any moment; nothing has to be rebuilt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lang {

@@ -146,7 +146,29 @@ const STATES: &[State] = &[
         std::thread::sleep(std::time::Duration::from_millis(50));
         l.pass(11_000.0);
     }),
+    ("22-face", |l| {
+        l.ready();
+        l.face(FACE);
+    }),
+    ("23-face-checking", |l| {
+        l.ready();
+        l.face(FACE);
+        l.stage.write("gizli");
+        l.stage.press(Code::Enter);
+        l.pass(500.0);
+    }),
+    ("24-face-wrong", |l| {
+        l.ready();
+        l.face(FACE);
+        l.stage.write("gizli");
+        l.stage.press(Code::Enter);
+        l.refuse();
+        l.pass(300.0);
+    }),
 ];
+
+/// One of the pictures of the brand, made small.
+const FACE: &[u8] = include_bytes!("face.png");
 
 fn draw(state: &State, lang: Lang, size: Size) -> Login {
     let mut l = Login::new(lang, size);
@@ -198,8 +220,8 @@ fn every_state_looks_as_it_should_in_english() {
 #[test]
 fn it_looks_as_it_should_on_other_screens() {
     check(&pick(&["01", "02", "03", "04", "07", "09", "18"]), Lang::Tr, DESK);
-    check(&pick(&["04", "09"]), Lang::En, DESK);
-    check(&pick(&["01", "04", "09", "13"]), Lang::Tr, SHARP);
+    check(&pick(&["04", "09", "22"]), Lang::En, DESK);
+    check(&pick(&["01", "04", "09", "13", "22"]), Lang::Tr, SHARP);
     check(&pick(&["07"]), Lang::En, SHARP);
     check(&pick(&["04", "09"]), Lang::Tr, (800, 600, 1.0));
     check(&pick(&["04"]), Lang::Tr, (1080, 1920, 1.25));

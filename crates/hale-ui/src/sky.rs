@@ -12,6 +12,10 @@ use crate::{
 };
 use std::cell::RefCell;
 
+mod day;
+
+pub use day::day_sky_around;
+
 /// Where the ring stands on a screen of 1920 by 1080, and its radius. The clouds are fixed to it.
 const PLACE: (f64, f64, f64) = (1180.0, 700.0, 600.0);
 /// Units between two points of the grid; a unit is a pixel on a screen 1080 high.
@@ -22,6 +26,24 @@ const BAND: (f32, f32) = (-30.0, 48.0);
 /// The sky for a screen of this size, in pixels.
 pub fn night_sky(width: u32, height: u32) -> Picture {
     let sky = Sky::new(width, height);
+    Picture::painted(width, height, move |x, y, row| sky.row(x, y, row))
+}
+
+/// The middle of a ring in the sky and the radius of its outer edge, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Halo {
+    /// Middle, from the left edge.
+    pub x: f32,
+    /// Middle, from the upper edge.
+    pub y: f32,
+    /// Radius.
+    pub r: f32,
+}
+
+/// The night sky with the light around a ring that stands somewhere else, for screens where everything
+/// takes place inside it. [`day_sky_around`] is the same by day.
+pub fn night_sky_around(width: u32, height: u32, halo: Halo) -> Picture {
+    let sky = Sky::from(View::around(halo, height), width, height);
     Picture::painted(width, height, move |x, y, row| sky.row(x, y, row))
 }
 
@@ -64,6 +86,11 @@ impl View {
             return Self { cx: 0.54 * w, cy: h - 0.74 * PLACE.2 * unit, unit, h };
         }
         Self { cx: w * PLACE.0 / 1920.0, cy: h * PLACE.1 / 1080.0, unit: h / 1080.0, h }
+    }
+
+    fn around(halo: Halo, height: u32) -> Self {
+        let unit = f64::from(halo.r.max(1.0)) / PLACE.2;
+        Self { cx: halo.x.into(), cy: halo.y.into(), unit, h: height.max(1).into() }
     }
 }
 
@@ -116,8 +143,11 @@ impl Curve {
 
 impl Sky {
     fn new(width: u32, height: u32) -> Self {
-        let view = View::new(width.max(1).into(), height.max(1).into());
-        let step = CELL * view.unit;
+        Self::from(View::new(width.max(1).into(), height.max(1).into()), width, height)
+    }
+
+    fn from(view: View, width: u32, height: u32) -> Self {
+        let step = (CELL * view.unit).max(1.0);
         let columns = (f64::from(width) / step).ceil() as usize + 2;
         let rows = (f64::from(height) / step).ceil() as usize + 2;
         let near = Near::new();
@@ -311,74 +341,4 @@ fn tint(c: Color) -> [f32; 3] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pixel(p: &Picture, x: u32, y: u32) -> [i32; 3] {
-        let mut one = [0];
-        p.row(x, y, &mut one);
-        let [_, r, g, b] = one[0].to_be_bytes().map(i32::from);
-        [r, g, b]
-    }
-
-    #[test]
-    fn it_is_the_sky_of_the_wallpaper() {
-        // Pixels of `Scene{W: 1920, H: 1080, Mood: Night, Ring: true}.Paint()` in the brand repository.
-        let sky = night_sky(1920, 1080);
-        for (x, y, want) in KNOWN {
-            let got = pixel(&sky, x, y);
-            let far = got.iter().zip(want).map(|(a, b)| (a - b).abs()).max().unwrap();
-            assert!(far <= 2, "{x},{y}: {got:?} instead of {want:?}");
-        }
-    }
-
-    const KNOWN: [(u32, u32, [i32; 3]); 17] = [
-        (0, 0, [24, 26, 29]),
-        (40, 1020, [32, 34, 38]),
-        (960, 540, [28, 30, 34]),
-        (1180, 700, [36, 38, 41]),
-        (1180, 98, [155, 145, 133]),
-        (1180, 100, [174, 146, 112]),
-        (1180, 104, [36, 36, 37]),
-        (812, 224, [168, 153, 136]),
-        (818, 230, [34, 35, 36]),
-        (800, 212, [49, 48, 48]),
-        (579, 700, [132, 118, 102]),
-        (581, 700, [61, 52, 43]),
-        (1770, 640, [23, 24, 27]),
-        (700, 900, [29, 31, 34]),
-        (640, 965, [78, 74, 70]),
-        (1604, 275, [102, 89, 76]),
-        (1919, 1079, [29, 30, 34]),
-    ];
-
-    #[test]
-    fn the_even_sky_is_that_of_the_boot_screen() {
-        // Window.SetBackgroundTopColor and …BottomColor in the script of the Plymouth theme.
-        let want = [[0.0994, 0.1056, 0.1180], [0.1217, 0.1288, 0.1429]];
-        for (got, want) in night_edges().iter().flatten().zip(want.iter().flatten()) {
-            assert!((got / 255.0 - want).abs() < 0.002, "{:?}", night_edges().map(|e| e.map(|v| v / 255.0)));
-        }
-    }
-
-    #[test]
-    fn every_run_of_a_row_gives_the_same_pixels() {
-        let sky = night_sky(1366, 768);
-        let (mut whole, mut parts) = (vec![0; 1366], vec![0; 1366]);
-        for y in [0, 75, 300, 767] {
-            sky.row(0, y, &mut whole);
-            for (i, part) in parts.chunks_mut(97).enumerate() {
-                sky.row(i as u32 * 97, y, part);
-            }
-            assert_eq!(whole, parts);
-        }
-    }
-
-    #[test]
-    fn upright_screens_see_the_whole_width_of_the_ring() {
-        let (x, _, r) = moon(1080.0, 1920.0);
-        assert!(x - r > 0.0 && x + r < 1100.0);
-        pixel(&night_sky(1080, 1920), 1079, 1919);
-        pixel(&night_sky(1, 1), 0, 0);
-    }
-}
+mod tests;

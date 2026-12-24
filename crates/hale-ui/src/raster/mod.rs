@@ -9,4 +9,4 @@ pub use icon::Icon;
 pub(crate) use icon::Icons;
 pub(crate) use ring::RingShape;
 pub use ring::RingState;
-pub(crate) use strip::{Corners, Strip, over, premultiplied};
+pub(crate) use strip::{Corners, Strip, over, premultiplied, scale};

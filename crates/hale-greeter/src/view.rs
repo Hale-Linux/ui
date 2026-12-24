@@ -60,6 +60,7 @@ pub(crate) fn view(s: &Screen, env: &Env) -> Node<Msg> {
         layers.push(picture(&skies.boot).opacity(1.0 - way));
     }
     layers.push(line(s, env, &place));
+    layers.extend(face(s, env, &place, words));
     if words > 0.0 {
         let page = stack([time(s, env), below(s, env, &place), on_the_line(s, env, &place), foot(s, env)]);
         layers.push(page.fill().opacity(words));
@@ -83,6 +84,19 @@ fn line(s: &Screen, env: &Env, place: &Place) -> Node<Msg> {
         at(left, top, fade(place.stops(env.palette().text)).width(long).height(thick)),
         at(x, y, ring(state).size(size).stroke(weight)),
     ])
+}
+
+/// The picture of the person inside the ring, when there is one.
+fn face(s: &Screen, env: &Env, place: &Place, words: f32) -> Option<Node<Msg>> {
+    let who = s.who.as_ref().filter(|_| s.scene == Scene::Login && s.step != Step::Name && words > 0.0)?;
+    let [x, y, ring, weight] = place.ring;
+    // The ring keeps a little air around it, and pulls in when it breaks.
+    let gap = weight + 3.0;
+    let size = ((ring - 2.0 * gap) * env.scale).round();
+    let picture = picture(&s.faces.round(&who.login, size as u32)?);
+    let gap = (ring - size / env.scale) / 2.0;
+    let seen = env.ease(format!("face {}", who.login).as_str(), 0.0, 1.0, MOTION_NORMAL);
+    Some(at(x + gap, y + gap, picture).opacity(seen * words))
 }
 
 fn time(s: &Screen, env: &Env) -> Node<Msg> {
