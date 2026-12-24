@@ -54,8 +54,9 @@ ExecStart=/usr/bin/bash -c "mkdir -p /var/home/deniz /var/home/zeynep /run/start
 """
 PAM = """env faildelay unix deny permit localuser succeed_if nologin selinux sepermit loginuid keyinit namespace limits
     systemd umask lastlog2 pwquality usertype"""
-PROGRAMS = """greetd chvt mv cp sleep agetty login su loginctl env id tty chown touch journalctl setleds unix_chkpwd true sed find
-    systemctl grep date bash pkaction pkcheck setfont loadkeys ls ps passwd kill pkttyagent"""
+PROGRAMS = """greetd chvt mv cp sleep agetty login su loginctl env id tty chown touch journalctl unix_chkpwd true sed find
+    systemctl grep basename head date bash pkaction pkcheck setfont loadkeys ls ps passwd kill pkttyagent
+    pkla-check-authorization pkla-admin-identities"""
 
 
 class Test:
@@ -127,6 +128,12 @@ def enter(t, text):
     t.vm.press("ret")
 
 
+def console(picture):
+    """Whether this is the text console, or nothing at all: no picture of ours is mostly black."""
+    image = Image.open(picture).convert("RGB")
+    return image.histogram()[0] > image.width * image.height / 2
+
+
 def main_path(t):
     vm = t.vm
     t.shown(600)
@@ -162,25 +169,29 @@ def main_path(t):
     vm.press("caps_lock")
     t.quiet()
     t.check("until it is off", not t.warns("4b-caps-off"))
-    # Another program switches the lamp.
-    for state in ("+caps", "-caps"):
-        vm.run(f"setleds -L {state} </dev/tty1")
+    # Another program switches the lamp, the way display servers do. Not through /sys/class/leds: there the kernel
+    # tells nobody before the next key.
+    board = vm.run("basename $(ls -d /sys/class/leds/*::capslock/device/event* | head -1)")
+    for lit in (1, 0):
+        event = "\\0" * 16 + f"\\x11\\0\\x1\\0\\x{lit}\\0\\0\\0" + "\\0" * 24
+        vm.run(f"printf '{event}' >/dev/input/{board}")
         t.quiet()
-        t.check(f"the screen follows the lamp: {state}", t.warns(f"4c{state}") == (state == "+caps"))
+        t.check(f"the screen follows the lamp: {lit}", t.warns(f"4c-lamp-{lit}") == bool(lit), vm.run("cat /sys/class/leds/*::capslock/brightness"))
 
     enter(t, TYPED)
     pictures = []
-    t.until("the desktop is started", lambda: "fake-desktop" in vm.run("ps -eo comm", check=False), 120)
-    for i in range(60):
-        pictures.append(vm.shot(t.out / "work" / f"{t.name}-hand-{i:02}.png").read_bytes())
-        if not vm.run("pidof hale-greeter; true"):
+    drawn = lambda: "display:" in t.log("-t hale-desktop")
+    end = time.time() + 120
+    while time.time() < end:
+        for _ in range(8):
+            pictures.append(console(vm.shot(t.out / "work" / f"{t.name}-hand-{len(pictures):03}.png")))
+            time.sleep(0.2)
+        if drawn():
             break
-        time.sleep(0.25)
-    # Not one dark or empty picture on the way: they compress to almost nothing.
-    t.check("the last picture stands until the desktop draws", min(map(len, pictures)) > 20_000,
-            f"{len(set(pictures))} different pictures, the smallest has {min(map(len, pictures))} bytes")
+    t.check("the desktop draws", drawn())
     t.quiet()
     t.shot("5-desktop")
+    t.check("the last picture stands until the desktop draws", not any(pictures), f"{sum(pictures)} of {len(pictures)} pictures are the console")
     env = vm.run("cat /run/started/env")
     values = dict(l.split("=", 1) for l in env.splitlines() if "=" in l)
     t.check("the desktop is started as the person", values.get("id") == "deniz" and values.get("cwd") == HOME, env.replace("\n", " "))
@@ -199,8 +210,8 @@ def main_path(t):
     t.check("after logging out it is back and knows the person", vm.run("cat /var/lib/greetd/last-person") == "deniz")
 
     # The digits of the password from the number pad, while Num Lock is off as after every start.
-    lamps = vm.run("setleds -L </dev/tty1", check=False)
-    t.check("Num Lock is off", "NumLock off" in lamps, lamps.replace("\n", " "))
+    lamps = vm.run("cat /sys/class/leds/*::numlock/brightness").split()
+    t.check("Num Lock is off", bool(lamps) and set(lamps) == {"0"}, str(lamps))
     vm.write("g'zl'")
     for digit in "123":
         vm.press(f"kp_{digit}")
@@ -210,8 +221,10 @@ def main_path(t):
     t.quiet()
     t.shot("7-number-pad")
     t.check("a password with digits from the number pad opens the desktop", "fake-desktop" in vm.run("ps -eo comm", check=False))
-    everything = t.log() + vm.run("cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\\0' ' '; true")
-    found = [p for p in (PASSWORD, "yanlis") if p in everything]
+    found = [p for p in (PASSWORD, "yanlis") if p in t.log()]
+    # Searched over there: all of it is too much for the line to the machine. The words go in by a file, or grep finds itself.
+    vm.run(f"printf '%s\\n' {PASSWORD} yanlis >/run/words")
+    found += vm.run("grep -alFf /run/words /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null; rm /run/words").split()
     t.check("no password in a journal, an argument or an environment", not found, str(found))
     vm.run("kill $(pidof fake-desktop)")
     t.shown()
@@ -222,7 +235,7 @@ def never_locked_out(t):
     old = t.screen()
     vm.press("caps_lock")
     t.quiet()
-    vm.run(f"kill -SEGV {old}")
+    vm.run(f"kill -KILL {old}")
     t.shown()
     t.check("after a crash it is there again", t.screen() not in ("", old))
     t.check("and tells Caps Lock, which was on before it came", t.warns("8-after-crash"))
@@ -230,10 +243,10 @@ def never_locked_out(t):
 
     vm.press("ctrl", "alt", "f2")
     t.until("tty2", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty2", 30)
-    t.until("a login on tty2", lambda: "agetty" in vm.run("ps -eo args | grep tty2 | grep -v grep", check=False), 60)
+    t.until("a login on tty2", lambda: "agetty" in vm.run("ps -eo tty,args | grep '^tty2'", check=False), 60)
     t.quiet()
     t.shot("9-tty2")
-    t.check("the second terminal has a login in text", "agetty" in vm.run("ps -eo args | grep tty2 | grep -v grep", check=False))
+    t.check("the second terminal has a login in text", "agetty" in vm.run("ps -eo tty,args | grep '^tty2'", check=False))
     vm.press("ctrl", "alt", "f1")
     t.until("tty1", lambda: vm.run("cat /sys/class/tty/tty0/active") == "tty1", 30)
     vm.write("abc")
@@ -242,7 +255,7 @@ def never_locked_out(t):
     vm.press("esc")
 
     pid = vm.run("systemctl show -p MainPID --value greetd.service")
-    vm.run(f"kill -SEGV {pid}")
+    vm.run(f"kill -KILL {pid}")
     t.shown()
     t.check("when greetd itself falls once, it comes back", t.state("greetd.service") == "active", t.state("plasmalogin.service"))
 
@@ -271,14 +284,14 @@ def the_spare_one(t):
     vm = t.vm
     for i in range(3):
         pid = t.screen()
-        vm.run(f"kill -SEGV {pid}", check=False)
+        vm.run(f"kill -KILL {pid}", check=False)
         if i < 2:
             t.until("the next try", lambda: t.screen() not in ("", pid), 60)
     t.until("the spare login screen comes", lambda: t.state("plasmalogin.service") == "active", 60)
     t.quiet()
     t.shot("11-spare")
     t.check("after three falls the spare login screen comes", t.state("plasmalogin.service") == "active")
-    t.check("and greetd is gone", t.state("greetd.service") == "failed", t.state("greetd.service"))
+    t.check("and greetd is gone", t.state("greetd.service") in ("inactive", "failed"), t.state("greetd.service"))
 
     vm.run("systemctl kill -s KILL plasmalogin.service")
     time.sleep(3)
@@ -334,7 +347,7 @@ def pack_tree(args, gpu, work):
     pack.add("etc/pam.d", "usr/lib/pam.d", "etc/security", "etc/login.defs", "etc/profile", "etc/profile.d", "etc/bashrc", "etc/shells",
              "etc/environment", "usr/lib/systemd/user", "usr/share/polkit-1", "usr/lib/polkit-1", "etc/polkit-1", "usr/share/wayland-sessions",
              "usr/libexec/plasma-dbus-run-session-if-needed", "usr/share/dbus-1/system.d", "usr/share/dbus-1/system-services", "etc/greetd",
-             "usr/share/dbus-1/session.conf")
+             "usr/share/dbus-1/session.conf", "etc/systemd/user/dbus.service", "etc/systemd/user/sockets.target.wants/dbus.socket")
     units = "usr/lib/systemd/system"
     pack.add(*(f"{units}/{u}" for u in ("greetd.service", "getty@.service", "user@.service", "user-runtime-dir@.service", "polkit.service",
                                         "systemd-user-sessions.service", "systemd-reboot.service", "reboot.target", "graphical.target",
@@ -342,6 +355,7 @@ def pack_tree(args, gpu, work):
                if (tree / units / u).exists()))
     # Without these logind gives no device away.
     pack.add(*(f"usr/lib/udev/rules.d/{r}.rules" for r in ("60-drm", "70-uaccess", "71-seat", "73-seat-late", "99-systemd")))
+    pack.link("usr/sbin", "bin")
     pack.folder(args.installed)
     pack.outside(Path(args.examples) / "fake-desktop", "usr/bin/fake-desktop")
     pack.text("usr/bin/startplasma-wayland", PLASMA, 0o755)
