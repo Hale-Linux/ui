@@ -4,14 +4,19 @@ use hale_approve::keeper::{Keeper, Setup};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
+
+/// Another process writes it. What this one has open for writing is open too in whatever another test starts at that
+/// moment, and then the system refuses to run it.
+fn put_program(path: &Path, text: &str) {
+    let put = r#"printf %s "$2" >"$1" && chmod 755 "$1""#;
+    assert!(Command::new("sh").args(["-c", put, "sh"]).arg(path).arg(text).status().unwrap().success());
+}
 
 struct Rig {
     dir: PathBuf,
@@ -24,8 +29,7 @@ impl Rig {
         let dir = std::env::temp_dir().join(format!("hale-approve-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let screen = dir.join("screen");
-        fs::write(&screen, format!("#!/bin/sh\ndir={}\n{script}\n", dir.display())).unwrap();
-        fs::set_permissions(&screen, fs::Permissions::from_mode(0o755)).unwrap();
+        put_program(&screen, &format!("#!/bin/sh\ndir={}\n{script}\n", dir.display()));
         let listener = UnixListener::bind(dir.join("sock")).unwrap();
         let (first, silence) = (Duration::from_secs(3), Duration::from_secs(2));
         let setup = Setup { socket: dir.join("sock"), screen, note: dir.join("note"), first, silence };
@@ -123,8 +127,7 @@ fn a_screen_that_cannot_start_is_survived() {
     let mut haled = rig.call();
     say(&mut haled, "{\"ev\":\"show\"}");
     thread::sleep(Duration::from_millis(200));
-    fs::write(rig.dir.join("screen"), format!("#!/bin/sh\necho x > {}/runs\n", rig.dir.display())).unwrap();
-    fs::set_permissions(rig.dir.join("screen"), fs::Permissions::from_mode(0o755)).unwrap();
+    put_program(&rig.dir.join("screen"), &format!("#!/bin/sh\necho x > {}/runs\n", rig.dir.display()));
     say(&mut haled, "{\"ev\":\"show\"}");
     rig.wait_for("the screen", || !rig.lines("runs").is_empty());
 }

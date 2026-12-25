@@ -189,7 +189,7 @@ pub fn account(uid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+    use std::{fs, path::PathBuf, process::Command};
 
     fn secret(text: &str) -> Secret {
         Secret::new(text.to_owned())
@@ -200,8 +200,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hale-approve-pam-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("ask");
-        fs::write(&script, "#!/bin/sh\nread -r p\n[ \"$PAM_USER/$p\" = \"nobody/ışık 1\" ]\n").unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes it. What this one has open for writing is open too in whatever another test starts at
+        // that moment; the system refuses to run it then, and the right password counts as a wrong one.
+        let put = r#"printf %s "$2" >"$1" && chmod 755 "$1""#;
+        let text = "#!/bin/sh\nread -r p\n[ \"$PAM_USER/$p\" = \"nobody/ışık 1\" ]\n";
+        assert!(Command::new("sh").args(["-c", put, "sh"]).arg(&script).arg(text).status().unwrap().success());
         let auth = format!("auth [success=1 default=ignore] pam_exec.so quiet expose_authtok {}\n", script.display());
         let rest = format!("auth requisite pam_deny.so\nauth required pam_permit.so\naccount required {account}.so\n");
         fs::write(dir.join(SERVICE), auth + &rest).unwrap();
