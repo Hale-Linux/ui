@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """From the login screen to the desktop and back in the whole system: the image tree boots as it is, with its greetd,
 PAM, polkit and sudo. Behind the login KWin runs as in Plasma, whose other parts take too long without KVM, and
-hale-auth answers polkit. At the end Hale's login screen falls three times, and KDE's takes its place.
+hale-auth answers polkit. At the end Hale's login screen falls three times, and KDE's takes its place and lets in too.
 
     whole.py --tree TREE --installed build/root --demo build/hale-ui-demo --size 1280x800
 """
@@ -10,10 +10,12 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image
+
 import approve
 import kwin
 from initramfs import Pack
-from login import Test, enter
+from login import Test, console, enter
 from machine import GPUS, Machine
 
 # The first one is typed on a Turkish keyboard, whose i is where the American one has the apostrophe. The others have
@@ -38,6 +40,10 @@ systemctl --user start --no-block session.target
 rm -f $XDG_RUNTIME_DIR/asked; mkfifo $XDG_RUNTIME_DIR/asked; exec 3<>$XDG_RUNTIME_DIR/asked
 while read -r line <&3; do bash -c "$line" 3<&- & done
 """
+# Without KVM some services need longer than they are given.
+SLOW = """[Service]
+TimeoutStartSec=infinity
+"""
 # Plasma wants its own agent, which has to stand back.
 USER_TARGET = """[Unit]
 BindsTo=graphical-session.target
@@ -60,12 +66,24 @@ def windows(t):
     return int(t.vm.run("pgrep -fc -- 'hale-auth --window'; true"))
 
 
-def comes(t, what="hale-auth --window"):
-    """Waits for a window that has drawn itself and stands still."""
-    good = t.until("the window comes", lambda: t.vm.run(f"pgrep -fc -- '{what}'; true") != "0", 90)
-    time.sleep(4)
-    t.quiet()
-    return good
+def bar(t):
+    """How light the title bar of the window behind all others is. One that asks for a password darkens it."""
+    picture = Image.open(t.vm.shot(t.out / "work" / "comes.png")).convert("L")
+    return picture.getpixel((picture.width // 2, 4))
+
+
+def comes(t, what="hale-auth --window", after=""):
+    """Waits for a window that has drawn itself and stands still, and is not the one of the process `after`. A slow
+    machine needs much longer for it than for the process, and what is typed before goes to another window."""
+    def there():
+        asks = t.vm.run(f"pgrep -f -- '{what}'; true")
+        if asks in ("", after) or bar(t) > t.bar * 0.7:
+            return False
+        # The picture of the one before may outlive its process for some seconds.
+        time.sleep(8)
+        t.quiet()
+        return bar(t) < t.bar * 0.7
+    return t.until("the window comes", there, 180)
 
 
 def service(t, name):
@@ -116,15 +134,17 @@ def more_questions(t):
     comes(t)
     t.shot("7-two-at-once")
     t.check("two questions have one window", windows(t) == 1)
+    first = vm.run("pgrep -f -- 'hale-auth --window'")
     enter(t, PASSWORD)
     said = result(t, "first")
     t.check("the first one runs", said == ["0", "rc=0"], str(said))
-    comes(t)
+    comes(t, after=first)
     t.shot("8-the-second")
     t.check("the second one still waits", "rc=" not in vm.run("cat /tmp/second; true"))
     enter(t, PASSWORD)
     said = result(t, "second")
     t.check("and runs after its own answer", said[-1:] == ["rc=0"], str(said))
+    t.until("the window goes", lambda: windows(t) == 0, 20)
 
     ask(t, "sudo", "sudo -A id -u")
     comes(t, "hale-askpass")
@@ -163,7 +183,9 @@ def agent(t):
     t.check("the agent of KDE stands back", service(t, "plasma-polkit-agent.service") == "inactive")
     all_, own = t.memory(vm.run("pgrep -o -x hale-auth"))
     t.check("it rests in less than 8 MB", all_ < 8 * 1024, f"{all_} KiB resident, {own} KiB of its own")
+    t.until("the desktop draws", lambda: bar(t) > 0, 200)
     t.shot("3-desktop", settle=2)
+    t.bar = bar(t)
 
 
 def nothing_told(t):
@@ -176,6 +198,13 @@ def spare_agent(t):
         t.vm.run("pkill -9 -x hale-auth; sleep 1.5; true")
     t.until("KDE's agent takes over", lambda: service(t, "hale-auth-spare.service") == "active", 60)
     t.check("when hale-auth keeps falling, KDE's agent takes over", "polkit-kde" in t.vm.run("ps -eo args"))
+
+
+def greets(t):
+    """Whether KDE's login screen is drawn: its clock is white. Before it there is black, then the dark wallpaper alone,
+    which is the work of another program."""
+    picture = t.vm.shot(t.out / "work" / "comes.png")
+    return not console(picture) and sum(Image.open(picture).convert("L").histogram()[200:]) > 1000
 
 
 def the_other_screen(t):
@@ -191,10 +220,17 @@ def the_other_screen(t):
         if i < 2:
             t.until("the next try", lambda: t.screen() not in ("", pid), 90)
     t.until("KDE's login screen is started", lambda: t.state("plasmalogin.service") == "active", 120)
-    t.until("it draws", lambda: vm.run("pgrep -fc plasma-login-greeter; true") != "0", 400)
-    time.sleep(20)
+    t.until("its program runs", lambda: vm.run("pgrep -fc plasma-login-greeter; true") != "0", 400)
+    t.until("it draws", lambda: greets(t), 400)
     vm.shot(t.out / f"{t.name}-11-login-of-kde.png", settle=5, seconds=200)
     t.check("after three falls KDE's login screen is there", t.state("plasmalogin.service") == "active" and t.state("greetd.service") != "active")
+    # It is the last one with a picture: whoever has the password has to get in there too. The first key only wakes it.
+    vm.press("shift")
+    t.quiet()
+    nobody = vm.run("pidof hale-ui-demo; true") == ""
+    enter(t, PASSWORD)
+    t.until("the desktop comes", lambda: vm.run("pidof hale-ui-demo; true"), 400)
+    t.check("and the password opens the desktop there", nobody and vm.run("ps -o user= -C hale-ui-demo; true") == "deniz")
 
 
 def main():
@@ -210,9 +246,12 @@ def main():
         pack.outside(args.demo, "extra/usr/bin/hale-ui-demo")
         approve.PASSWORD = TURKISH
         approve.person(pack, args.tree, "extra/")
+        # The login screens have services of their own, which PAM only starts for an account it can find.
+        mode, person = pack.files["extra/etc/shadow"]
+        pack.files["extra/etc/shadow"] = (mode, (Path(args.tree) / "etc/shadow").read_bytes() + person.partition(b"\n")[2])
         here = "extra/etc/systemd"
         for name, text in {"system/test.target": TARGET, "user/session.target": USER_TARGET,
-                           "system/user@.service.d/slow.conf": "[Service]\nTimeoutStartSec=infinity\n"}.items():
+                           "system/user@.service.d/slow.conf": SLOW, "user/plasma-login-kwin_wayland.service.d/slow.conf": SLOW}.items():
             pack.text(f"{here}/{name}", text)
         pack.text("extra/usr/bin/session", SESSION, 0o755)
         pack.text("extra/usr/bin/startplasma-wayland", PLASMA, 0o755)
