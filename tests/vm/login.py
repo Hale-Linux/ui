@@ -297,7 +297,8 @@ def the_spare_one(t):
     t.check("after three falls the spare login screen comes", t.state("plasmalogin.service") == "active")
     t.check("and greetd is gone", t.state("greetd.service") in ("inactive", "failed"), t.state("greetd.service"))
 
-    vm.run("systemctl kill -s KILL plasmalogin.service")
+    # It may have started twice within 30 seconds already, on a quick machine; that is as often as it may.
+    vm.run("systemctl reset-failed plasmalogin.service; systemctl kill -s KILL plasmalogin.service")
     time.sleep(3)
     t.check("when the spare one falls, it is tried again", t.state("plasmalogin.service") == "active")
     for _ in range(3):
