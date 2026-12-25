@@ -48,8 +48,10 @@ class Machine:
         shell.unlink(missing_ok=True)
         options, line, _ = GPUS[gpu]
         fill = {"w": size[0], "h": size[1], "vbe": VBE.get(size, 0)}
+        # QEMU 8 also reads what a masked load of AVX2 leaves out: KWin falls now and then, a shadow being painted from the
+        # edge of its memory. Without AVX2 alone Qt falls, no processor is like that; so all of AVX is off.
         command = [
-            "qemu-system-x86_64", "-machine", "q35", "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", str(cpus),
+            "qemu-system-x86_64", "-machine", "q35", "-accel", "tcg,thread=multi", "-cpu", "max,avx=off", "-smp", str(cpus),
             "-m", str(memory), "-display", "none", "-no-reboot", "-nic", "none",
             "-serial", f"file:{self.log}", "-serial", f"unix:{shell},server=on,wait=off", "-qmp", f"unix:{control},server=on,wait=off",
             "-kernel", str(kernel), "-initrd", str(initrd),
