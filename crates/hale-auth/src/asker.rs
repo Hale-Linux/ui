@@ -74,7 +74,8 @@ impl Places {
     fn name(&self, id: &str) -> Option<(Words, String)> {
         let file = format!("{id}.desktop");
         let text = self.apps.iter().find_map(|d| fs::read_to_string(d.join(&file)).ok())?;
-        let main = text.split("\n[").next().unwrap_or_default();
+        // Some files begin with a comment.
+        let main = text.split("\n[").find(|part| part.trim_start_matches('[').starts_with("Desktop Entry]"))?;
         let value = |key: &str| {
             let line = main.lines().find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('='))?;
             Some(clean(line.trim())).filter(|v| !v.is_empty())
@@ -178,7 +179,8 @@ mod tests {
     #[test]
     fn a_command_in_a_terminal_is_both() {
         let (places, root) = world("terminal");
-        fs::write(root.join("apps/Alacritty.desktop"), "[Desktop Entry]\nName=Alacritty\nExec=alacritty\n").unwrap();
+        let file = "# Made by hand.\n\n[Desktop Entry]\nName=Alacritty\nExec=alacritty\n\n[Desktop Action New]\nName=New Terminal\n";
+        fs::write(root.join("apps/Alacritty.desktop"), file).unwrap();
         let unit = "app-Alacritty@3f2a.service";
         process(&root, 8, "systemctl", &["systemctl", "restart", "cups"], unit);
         process(&root, 9, "fish", &["/usr/bin/fish"], unit);
